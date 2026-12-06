@@ -17,6 +17,22 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.net.Uri
+import android.widget.Toast
+import com.jyotishcalc.data.Backup
+import com.jyotishcalc.data.BackupException
+import kotlinx.coroutines.launch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -49,6 +65,38 @@ private val listDate = DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", Locale.
 fun ProfilesScreen(vm: MainViewModel) {
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     var toDelete by remember { mutableStateOf<Profile?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    var askBackupPassword by remember { mutableStateOf(false) }
+    var backupPassword by remember { mutableStateOf<String?>(null) }
+    var lockedBackup by remember { mutableStateOf<ByteArray?>(null) }
+    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+
+    fun writeBackup(uri: Uri?) {
+        if (uri == null) return
+        val pw = backupPassword
+        scope.launch {
+            runCatching { ShareActions.write(context, uri, vm.backupBytes(pw)) }
+                .onSuccess { toast("Backed up ${profiles.size} chart${if (profiles.size == 1) "" else "s"}") }
+                .onFailure { toast("Backup failed: ${it.message}") }
+        }
+    }
+    val savePlain = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { writeBackup(it) }
+    val saveLocked = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { writeBackup(it) }
+
+    fun restore(bytes: ByteArray, pw: String?) = scope.launch {
+        runCatching { vm.restore(bytes, pw) }
+            .onSuccess { toast(it) }
+            .onFailure { toast(if (it is BackupException) it.message ?: "Restore failed" else "Restore failed: ${it.message}") }
+    }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { ShareActions.read(context, uri) }
+                .onSuccess { bytes -> if (Backup.isEncrypted(bytes)) { lockedBackup = bytes } else { restore(bytes, null) } }
+                .onFailure { toast("Couldn't read the file: ${it.message}") }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -57,6 +105,19 @@ fun ProfilesScreen(vm: MainViewModel) {
                 actions = {
                     IconButton(onClick = { vm.navigate(Route.Settings) }) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings")
+                    }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Back up all charts") }, enabled = profiles.isNotEmpty(),
+                                onClick = { menu = false; askBackupPassword = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Restore from backup") },
+                                onClick = { menu = false; openBackup.launch(arrayOf("*/*")) },
+                            )
+                        }
                     }
                 },
             )
@@ -109,6 +170,32 @@ fun ProfilesScreen(vm: MainViewModel) {
         }
     }
 
+    if (askBackupPassword) {
+        PasswordDialog(
+            title = "Back up ${profiles.size} chart${if (profiles.size == 1) "" else "s"}",
+            message = "Optional password. Without one, anyone who gets the file can read the birth details in it.",
+            confirm = "Choose where to save",
+            onDismiss = { askBackupPassword = false },
+            onConfirm = { pw ->
+                askBackupPassword = false
+                backupPassword = pw.ifEmpty { null }
+                val date = java.time.LocalDate.now()
+                if (pw.isEmpty()) savePlain.launch("jyotish-backup-$date.json")
+                else saveLocked.launch("jyotish-backup-$date.jcbak")
+            },
+        )
+    }
+
+    lockedBackup?.let { bytes ->
+        PasswordDialog(
+            title = "Password-protected backup",
+            message = "Enter the password used when this backup was made.",
+            confirm = "Restore",
+            onDismiss = { lockedBackup = null },
+            onConfirm = { pw -> lockedBackup = null; restore(bytes, pw) },
+        )
+    }
+
     toDelete?.let { p ->
         AlertDialog(
             onDismissRequest = { toDelete = null },
@@ -118,4 +205,26 @@ fun ProfilesScreen(vm: MainViewModel) {
             dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun PasswordDialog(title: String, message: String, confirm: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    var pw by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                Text(message)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    pw, { pw = it }, label = { Text("Password") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(pw) }) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

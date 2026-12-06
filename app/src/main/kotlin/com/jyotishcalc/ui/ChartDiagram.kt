@@ -54,18 +54,25 @@ fun ChartDiagram(
             .aspectRatio(1f)
             .semantics { contentDescription = description },
     ) {
-        val bySign = Sign.entries.associateWith { s ->
-            signs.filterValues { it == s }.keys.sortedBy { it.ordinal }.map { labels[it] ?: it.short }
-        }
-        val c = Colors(line, text, accent, muted)
-        when (style) {
-            ChartStyle.NORTH -> drawNorth(measurer, lagna, bySign, c)
-            ChartStyle.SOUTH -> drawSouth(measurer, lagna, bySign, c, centerTitle)
-        }
+        drawChart(measurer, lagna, signs, labels, style, ChartColors(line, text, accent, muted), centerTitle)
     }
 }
 
-private data class Colors(val line: Color, val text: Color, val accent: Color, val muted: Color)
+/** Shared by the on-screen chart and the share image, so both always look identical. */
+internal fun DrawScope.drawChart(
+    m: TextMeasurer, lagna: Sign, signs: Map<Planet, Sign>, labels: Map<Planet, String>,
+    style: ChartStyle, colors: ChartColors, centerTitle: String,
+) {
+    val bySign = Sign.entries.associateWith { s ->
+        signs.filterValues { it == s }.keys.sortedBy { it.ordinal }.map { labels[it] ?: it.short }
+    }
+    when (style) {
+        ChartStyle.NORTH -> drawNorth(m, lagna, bySign, colors)
+        ChartStyle.SOUTH -> drawSouth(m, lagna, bySign, colors, centerTitle)
+    }
+}
+
+internal data class ChartColors(val line: Color, val text: Color, val accent: Color, val muted: Color)
 
 // House centres (planets) and sign-number anchors as fractions of the square, houses 1..12.
 private val NORTH_PLANETS = listOf(
@@ -78,7 +85,7 @@ private val NORTH_NUMBERS = listOf(
 )
 private val NORTH_WIDTH = listOf(0.30f, 0.26f, 0.13f, 0.30f, 0.13f, 0.26f, 0.30f, 0.26f, 0.13f, 0.30f, 0.13f, 0.26f)
 
-private fun DrawScope.drawNorth(m: TextMeasurer, lagna: Sign, bySign: Map<Sign, List<String>>, c: Colors) {
+private fun DrawScope.drawNorth(m: TextMeasurer, lagna: Sign, bySign: Map<Sign, List<String>>, c: ChartColors) {
     val s = size.minDimension
     val stroke = Stroke(width = s / 260f)
     fun p(x: Float, y: Float) = Offset(x * s, y * s)
@@ -111,7 +118,7 @@ private val SOUTH_CELLS = listOf(
     1 to 0, 2 to 0, 3 to 0, 3 to 1, 3 to 2, 3 to 3, 2 to 3, 1 to 3, 0 to 3, 0 to 2, 0 to 1, 0 to 0,
 )
 
-private fun DrawScope.drawSouth(m: TextMeasurer, lagna: Sign, bySign: Map<Sign, List<String>>, c: Colors, title: String) {
+private fun DrawScope.drawSouth(m: TextMeasurer, lagna: Sign, bySign: Map<Sign, List<String>>, c: ChartColors, title: String) {
     val s = size.minDimension
     val q = s / 4f
     val w = s / 260f
@@ -131,7 +138,7 @@ private fun DrawScope.drawSouth(m: TextMeasurer, lagna: Sign, bySign: Map<Sign, 
         val x0 = col * q
         val y0 = row * q
         val label = TextStyle(color = c.muted, fontSize = (fontPx * 0.75f).toSp())
-        drawText(m.measure(sign.short, label), topLeft = Offset(x0 + q * 0.06f, y0 + q * 0.04f))
+        drawText(m.measure(sign.short, label, density = this), topLeft = Offset(x0 + q * 0.06f, y0 + q * 0.04f))
         if (sign == lagna) {
             drawLine(c.accent, Offset(x0 + q * 0.62f, y0), Offset(x0 + q, y0 + q * 0.38f), w * 2)
         }
@@ -153,6 +160,6 @@ private fun DrawScope.drawSouth(m: TextMeasurer, lagna: Sign, bySign: Map<Sign, 
 private fun DrawScope.centered(
     m: TextMeasurer, text: String, at: Offset, style: TextStyle, s: Float, maxWidth: Float = s,
 ) {
-    val layout = m.measure(text, style, constraints = Constraints(maxWidth = maxWidth.toInt().coerceAtLeast(1)))
+    val layout = m.measure(text, style, constraints = Constraints(maxWidth = maxWidth.toInt().coerceAtLeast(1)), density = this)
     drawText(layout, topLeft = Offset(at.x - layout.size.width / 2f, at.y - layout.size.height / 2f))
 }

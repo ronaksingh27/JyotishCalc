@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jyotishcalc.JyotishApp
 import com.jyotishcalc.data.AppSettings
+import com.jyotishcalc.data.Backup
 import com.jyotishcalc.data.City
 import com.jyotishcalc.data.Profile
 import com.jyotishcalc.engine.NatalChart
@@ -97,6 +98,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun searchCities(q: String): List<City> = graph.cities.search(q)
+
+    // ---- backup / restore -------------------------------------------------------------
+    suspend fun backupBytes(password: String?): ByteArray =
+        withContext(Dispatchers.Default) { Backup.encode(_profiles.value, password) }
+
+    /** Adds charts from a backup; charts already on the device (same id) are left untouched. */
+    suspend fun restore(bytes: ByteArray, password: String?): String = withContext(Dispatchers.Default) {
+        val incoming = Backup.decode(bytes, password)
+        val have = _profiles.value.map { it.id }.toSet()
+        val added = incoming.filter { it.id !in have }
+        if (added.isNotEmpty()) {
+            _profiles.value = (_profiles.value + added).sortedBy { it.name.lowercase() }
+            persist()
+        }
+        val skipped = incoming.size - added.size
+        "Restored ${added.size} chart${if (added.size == 1) "" else "s"}" +
+            if (skipped > 0) " ($skipped already on this phone)" else ""
+    }
 
     // ---- settings ---------------------------------------------------------------------
     fun updateSettings(s: AppSettings) {

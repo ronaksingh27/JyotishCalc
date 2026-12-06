@@ -114,4 +114,26 @@ class EngineRulesTest {
         assertTrue(c.grahas.getValue(Planet.MERCURY).combust)        // 5° from Sun
         assertEquals(337, c.ashtakavarga.sav.sum())
     }
+
+    @Test fun exportIsCompleteAndEscaped() {
+        val fake = object : Ephemeris {
+            override fun position(jdUt: Double, planet: Planet, cfg: CalcConfig) =
+                BodyPosition(planet.ordinal * 37.0 + 1.5, 0.0, if (planet == Planet.RAHU || planet == Planet.KETU) -0.05 else 0.5)
+            override fun angles(jdUt: Double, lat: Double, lon: Double, cfg: CalcConfig) = Angles(95.0, 0.0)
+            override fun ayanamsa(jdUt: Double, cfg: CalcConfig) = 24.0
+            override fun nextSunrise(jdUt: Double, lat: Double, lon: Double) = jdUt + 0.25
+            override fun nextSunset(jdUt: Double, lat: Double, lon: Double) = jdUt + 0.75
+        }
+        val birth = BirthData("A \"quoted\" name\n", java.time.LocalDateTime.of(2000, 1, 1, 12, 0), java.time.ZoneId.of("Asia/Kolkata"), 28.6, 77.2, "Delhi")
+        val chart = ChartCalculator(fake).natal(birth)
+        val json = ChartExport.toJson(chart, "test")
+        assertTrue(json.contains("\"schema\": \"${ChartExport.SCHEMA}\""))
+        assertTrue(json.contains("A \\\"quoted\\\" name\\n"))            // escaped quote and newline
+        for (v in Varga.entries) assertTrue(json.contains("\"${v.code}\": {"), v.code)
+        assertEquals(9 * 9 * 9, Regex("\"pratyantardashas\"").findAll(json).count() * 9)
+        assertEquals(json.count { it == '{' }, json.count { it == '}' })
+        assertEquals(json.count { it == '[' }, json.count { it == ']' })
+        val text = ChartExport.toText(chart, "test")
+        assertTrue(text.contains("D60:") && text.contains("Lagna: Cancer"))
+    }
 }

@@ -19,6 +19,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
+import com.jyotishcalc.engine.ChartExport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,6 +88,23 @@ fun ChartScreen(vm: MainViewModel, profile: Profile) {
     val state by vm.chart.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val measurer = rememberTextMeasurer()
+    var menu by remember { mutableStateOf(false) }
+    val ready = state as? ChartState.Ready
+    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+
+    val saveJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val r = vm.chart.value as? ChartState.Ready
+        if (uri != null && r != null) scope.launch {
+            runCatching {
+                val json = withContext(Dispatchers.Default) { ChartExport.toJson(r.chart, ShareActions.generator(context), r.transit) }
+                ShareActions.write(context, uri, json.toByteArray(Charsets.UTF_8))
+            }.onSuccess { toast("Saved. The file isn't encrypted, so keep it somewhere private.") }
+                .onFailure { toast("Couldn't save: ${it.message}") }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -89,7 +119,32 @@ fun ChartScreen(vm: MainViewModel, profile: Profile) {
                     }
                 },
                 navigationIcon = { IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                actions = { IconButton(onClick = { vm.navigate(Route.Edit(profile)) }) { Icon(Icons.Default.Edit, "Edit birth details") } },
+                actions = {
+                    Box {
+                        IconButton(enabled = ready != null, onClick = { menu = true }) { Icon(Icons.Default.Share, "Share or export") }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Share chart image") }, onClick = {
+                                menu = false
+                                ready?.let { r ->
+                                    scope.launch {
+                                        runCatching {
+                                            ShareActions.shareImage(context, renderShareImage(r.chart, settings.chartStyle, measurer), profile.name)
+                                        }.onFailure { toast("Couldn't share: ${it.message}") }
+                                    }
+                                }
+                            })
+                            DropdownMenuItem(text = { Text("Copy as text") }, onClick = {
+                                menu = false
+                                ready?.let { ShareActions.copyText(context, "Birth chart", ChartExport.toText(it.chart, ShareActions.generator(context))) }
+                            })
+                            DropdownMenuItem(text = { Text("Save full data (JSON)") }, onClick = {
+                                menu = false
+                                saveJson.launch("${ShareActions.safeName(profile.name)}-chart.json")
+                            })
+                        }
+                    }
+                    IconButton(onClick = { vm.navigate(Route.Edit(profile)) }) { Icon(Icons.Default.Edit, "Edit birth details") }
+                },
             )
         },
     ) { pad ->

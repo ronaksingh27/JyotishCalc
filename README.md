@@ -17,6 +17,8 @@ An offline Vedic astrology calculator for Android. It computes Rasi and all 16 S
 | Panchang | Tithi, Vara (sunrise-based), Nakshatra, Yoga, Karana, sunrise and sunset |
 | Ashtakavarga | Bhinnashtakavarga for 7 planets plus Sarvashtakavarga (always 337) |
 | Settings | Ayanamsa (Lahiri, True Chitra, Raman, KP, Yukteshwar), mean or true node, dasha year length, chart style |
+| Share & export | Chart image (D1 + D9 + running dasha) through any app's share sheet; copy as plain text (for notes, messages or an AI assistant); save the full data as versioned JSON (`jyotishcalc.chart/1`: every position, all 16 vargas, three dasha levels, panchang, Ashtakavarga, the transit shown) |
+| Backup | Back up all charts to one file and restore it on a new phone. An optional password encrypts it with AES-256-GCM (key from PBKDF2-SHA256, 150k iterations). Restore skips charts already on the phone. Still no storage or internet permission: files go through Android's own save/open screens |
 | Input | Offline search of 34,000 cities with IANA time zones (historical DST is handled), manual coordinates, a UTC-offset override for old records, and warnings for DST gaps and overlaps |
 
 ## Architecture
