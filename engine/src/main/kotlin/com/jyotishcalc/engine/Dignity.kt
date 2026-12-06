@@ -48,6 +48,13 @@ object Dignities {
 
     fun exaltationSign(p: Planet): Sign? = exaltation[p]
 
+    /** How [of] naturally regards [toward] (Naisargika): FRIEND, NEUTRAL or ENEMY. Seven grahas only. */
+    fun naturalRelation(of: Planet, toward: Planet): Dignity = when (toward) {
+        in friends.getValue(of) -> Dignity.FRIEND
+        in enemies.getValue(of) -> Dignity.ENEMY
+        else -> Dignity.NEUTRAL
+    }
+
     fun of(planet: Planet, siderealLon: Double): Dignity {
         val ex = exaltation[planet] ?: return Dignity.NONE   // nodes: no classical dignity
         val sign = Sign.ofLongitude(siderealLon)

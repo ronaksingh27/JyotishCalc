@@ -10,6 +10,10 @@ import com.jyotishcalc.data.Backup
 import com.jyotishcalc.data.City
 import com.jyotishcalc.data.Profile
 import com.jyotishcalc.engine.NatalChart
+import com.jyotishcalc.engine.DailyPanchangCalc
+import com.jyotishcalc.engine.DayPanchang
+import com.jyotishcalc.engine.MatchResult
+import com.jyotishcalc.engine.Matching
 import com.jyotishcalc.engine.TransitReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +29,8 @@ sealed interface Route {
     data class Edit(val profile: Profile?) : Route
     data class Chart(val profile: Profile) : Route
     data object Settings : Route
+    data object Today : Route
+    data object Match : Route
 }
 
 sealed interface ChartState {
@@ -61,6 +67,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _profiles.value = graph.profiles.load()
             graph.cities.preload()
             graph.ephemeris          // install ephemeris + load native lib before the first chart
+            refreshToday()
         }
     }
 
@@ -99,6 +106,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun searchCities(q: String): List<City> = graph.cities.search(q)
 
+    // ---- daily panchang ---------------------------------------------------------------
+    private val _todayDate = MutableStateFlow(java.time.LocalDate.now())
+    val todayDate: StateFlow<java.time.LocalDate> = _todayDate.asStateFlow()
+    private val _today = MutableStateFlow<DayPanchang?>(null)
+    val today: StateFlow<DayPanchang?> = _today.asStateFlow()
+    /** False while today's panchang is being computed, so "no sunrise" isn't shown during loading. */
+    private val _todayReady = MutableStateFlow(false)
+    val todayReady: StateFlow<Boolean> = _todayReady.asStateFlow()
+    private var todayJob: Job? = null
+
+    fun setTodayDate(d: java.time.LocalDate) { _todayDate.value = d; refreshToday() }
+
+    fun setHomeCity(c: City) = updateSettings(_settings.value.copy(home = c))
+
+    fun refreshToday() {
+        val home = _settings.value.home ?: run { _today.value = null; return }
+        todayJob?.cancel()
+        _todayReady.value = false
+        todayJob = viewModelScope.launch {
+            _today.value = withContext(Dispatchers.Default) {
+                runCatching {
+                    DailyPanchangCalc.compute(graph.ephemeris, _todayDate.value, home.latitude, home.longitude,
+                        java.time.ZoneId.of(home.zoneId), _settings.value.calcConfig)
+                }.getOrNull()
+            }
+            _todayReady.value = true
+        }
+    }
+
+    // ---- matching -----------------------------------------------------------------------
+    suspend fun match(groom: Profile, bride: Profile): MatchResult = withContext(Dispatchers.Default) {
+        val cfg = _settings.value.calcConfig
+        Matching.match(graph.calculator.natal(groom.toBirthData(), cfg), graph.calculator.natal(bride.toBirthData(), cfg))
+    }
+
     // ---- backup / restore -------------------------------------------------------------
     suspend fun backupBytes(password: String?): ByteArray =
         withContext(Dispatchers.Default) { Backup.encode(_profiles.value, password) }
@@ -121,6 +163,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateSettings(s: AppSettings) {
         _settings.value = s
         viewModelScope.launch(Dispatchers.IO) { graph.settings.save(s) }
+        refreshToday()
     }
 
     // ---- calculation ------------------------------------------------------------------

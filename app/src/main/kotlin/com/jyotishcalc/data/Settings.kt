@@ -12,6 +12,8 @@ data class AppSettings(
     val nodeType: NodeType = NodeType.MEAN,
     val chartStyle: ChartStyle = ChartStyle.NORTH,
     val dashaYearDays: Double = 365.2425,
+    /** Home city for the daily panchang; chosen once by the user (no location permission). */
+    val home: City? = null,
 ) {
     val calcConfig: CalcConfig get() = CalcConfig(ayanamsa, nodeType, dashaYearDays)
 }
@@ -26,6 +28,12 @@ class SettingsStore(context: Context) {
             nodeType = enumOr(prefs.getString("node", null), d.nodeType),
             chartStyle = enumOr(prefs.getString("style", null), d.chartStyle),
             dashaYearDays = prefs.getString("dashaYear", null)?.toDoubleOrNull() ?: d.dashaYearDays,
+            home = runCatching {
+                prefs.getString("homeName", null)?.let { name ->
+                    City(name, prefs.getString("homeCountry", "")!!, prefs.getString("homeLat", null)!!.toDouble(),
+                        prefs.getString("homeLon", null)!!.toDouble(), java.time.ZoneId.of(prefs.getString("homeZone", null)).id)
+                }
+            }.getOrNull(),
         )
     }
 
@@ -35,6 +43,11 @@ class SettingsStore(context: Context) {
             .putString("node", s.nodeType.name)
             .putString("style", s.chartStyle.name)
             .putString("dashaYear", s.dashaYearDays.toString())
+            .putString("homeName", s.home?.name)
+            .putString("homeCountry", s.home?.country)
+            .putString("homeLat", s.home?.latitude?.toString())
+            .putString("homeLon", s.home?.longitude?.toString())
+            .putString("homeZone", s.home?.zoneId)
             .apply()
     }
 

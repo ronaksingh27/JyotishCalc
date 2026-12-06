@@ -31,6 +31,8 @@ class MainActivity : ComponentActivity() {
                     is Route.Edit -> BirthFormScreen(vm, r.profile)
                     is Route.Chart -> ChartScreen(vm, r.profile)
                     Route.Settings -> SettingsScreen(vm)
+                    Route.Today -> TodayScreen(vm)
+                    Route.Match -> MatchScreen(vm)
                 }
             }
         }

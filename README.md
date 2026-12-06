@@ -17,6 +17,8 @@ An offline Vedic astrology calculator for Android. It computes Rasi and all 16 S
 | Panchang | Tithi, Vara (sunrise-based), Nakshatra, Yoga, Karana, sunrise and sunset |
 | Ashtakavarga | Bhinnashtakavarga for 7 planets plus Sarvashtakavarga (always 337) |
 | Settings | Ayanamsa (Lahiri, True Chitra, Raman, KP, Yukteshwar), mean or true node, dasha year length, chart style |
+| Kundli matching | 36-guna Ashtakoota (Varna, Vashya, Tara, Yoni, Graha Maitri, Gana, Bhakoot, Nadi) with Nadi/Bhakoot dosha exceptions and a Manglik check from Lagna and Moon; copy the result as text |
+| Daily panchang | For a home city chosen once (no location permission): tithi, nakshatra, yoga and karana with end times; Rahu Kaal, Yamaganda, Gulika, Abhijit; day and night Choghadiya and Hora, with the current one highlighted; summary card on the home screen |
 | Highlights | Offline, rule-based Parashari interpretations: running Maha/Antardasha (planet theme + houses it occupies and rules) and the next change; Saturn (Sade Sati, Ashtama/Ardhashtama), Jupiter and Rahu–Ketu transits from the Moon with bindus; Lagna, Lagna lord, Moon sign, janma nakshatra; yogas (Gajakesari, Budhaditya, Pancha Mahapurusha, Chandra-Mangala, yogakaraka, Raja, Viparita, Parivartana, Neecha bhanga); strong and weak planets. Every item shows the chart fact behind it. Deliberately no health, death, legal or money predictions |
 | Share & export | Chart image (D1 + D9 + running dasha) through any app's share sheet; copy as plain text (for notes, messages or an AI assistant); save the full data as versioned JSON (`jyotishcalc.chart/1`: every position, all 16 vargas, three dasha levels, panchang, Ashtakavarga, the transit shown) |
 | Backup | Back up all charts to one file and restore it on a new phone. An optional password encrypts it with AES-256-GCM (key from PBKDF2-SHA256, 150k iterations). Restore skips charts already on the phone. Still no storage or internet permission: files go through Android's own save/open screens |
@@ -53,6 +55,8 @@ The design rule: all astrology logic lives in `engine/` and is tested on the JVM
 > **Status:** the engine has been compiled and verified. The Android UI module was written against Compose BOM 2025.06 / AGP 8.10 but could not be compiled in the environment where it was written, because Google Maven was blocked there. Expect to fix a few small compile issues on the first build. If Studio offers newer AGP or BOM versions, accept them.
 
 ### Release build (Play Store)
+
+See **PUBLISHING.md** for the CI release workflow, closed-test checklist and store listing text. To build locally:
 
 ```bash
 keytool -genkey -v -keystore upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
@@ -131,7 +132,9 @@ fun ProfilesScreen(vm: MainViewModel) {
         },
     ) { pad ->
         if (profiles.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(pad).padding(32.dp), contentAlignment = Alignment.Center) {
+            Column(Modifier.fillMaxSize().padding(pad)) {
+                TodayCard(vm) { vm.navigate(Route.Today) }
+            Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("No charts yet", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(8.dp))
@@ -143,12 +146,22 @@ fun ProfilesScreen(vm: MainViewModel) {
                     )
                 }
             }
+            }
         } else {
             LazyColumn(
                 Modifier.fillMaxSize().padding(pad),
                 contentPadding = PaddingValues(bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
+                item(key = "today") { TodayCard(vm) { vm.navigate(Route.Today) } }
+                item(key = "match") {
+                    ListItem(
+                        modifier = Modifier.fillMaxWidth().clickable { vm.navigate(Route.Match) },
+                        headlineContent = { Text("Kundli matching") },
+                        supportingContent = { Text("36-guna Ashtakoota and Manglik check for two saved charts") },
+                        trailingContent = { Icon(Icons.Default.Favorite, contentDescription = null) },
+                    )
+                }
                 items(profiles, key = { it.id }) { p ->
                     ListItem(
                         modifier = Modifier.fillMaxWidth().clickable { vm.navigate(Route.Chart(p)) },

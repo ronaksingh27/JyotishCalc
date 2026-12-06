@@ -12,6 +12,8 @@ object Fmt {
     private val date = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH)
     private val dateTime = DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", Locale.ENGLISH)
     private val time = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ENGLISH)
+    private val hm = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+    fun hm(i: Instant, zone: ZoneId): String = hm.format(i.atZone(zone))
 
     fun date(i: Instant, zone: ZoneId): String = date.format(i.atZone(zone))
     fun dateTime(i: Instant, zone: ZoneId): String = dateTime.format(i.atZone(zone))

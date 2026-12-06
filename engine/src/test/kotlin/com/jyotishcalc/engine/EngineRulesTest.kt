@@ -174,4 +174,41 @@ class EngineRulesTest {
             }
         }
     }
+
+    @Test fun matchingTablesAndSameChart() {
+        val y = Matching.YONI_SCORE
+        for (i in y.indices) for (j in y.indices) assertEquals(y[i][j], y[j][i], "yoni $i,$j")
+        assertEquals(listOf(9, 9, 9), (0..2).map { g -> Matching.GANA_OF.count { it == g } })
+        assertEquals(listOf(9, 9, 9), (0..2).map { n -> Nakshatra.entries.count { Matching.nadiOf(it) == n } })
+        val c = chartWith(95.0, Planet.entries.filter { it != Planet.KETU }.associateWith { it.ordinal * 33.0 + 7.0 })
+        val r = Matching.match(c, c)
+        assertEquals(28.0, r.total)                          // classic: identical Moon → all but Nadi
+        assertEquals(0.0, r.kootas.first { it.name == "Nadi" }.score)
+        assertEquals(36, r.kootas.sumOf { it.max })
+    }
+
+    @Test fun dailyPanchangDivisions() {
+        val fake = object : Ephemeris {
+            override fun position(jdUt: Double, planet: Planet, cfg: CalcConfig) =
+                BodyPosition(if (planet == Planet.MOON) 40.0 + (jdUt - 2461000.0) * 13.0 else 10.0 + (jdUt - 2461000.0), 0.0, 1.0)
+            override fun angles(jdUt: Double, lat: Double, lon: Double, cfg: CalcConfig) = Angles(0.0, 0.0)
+            override fun ayanamsa(jdUt: Double, cfg: CalcConfig) = 24.0
+            override fun nextSunrise(jdUt: Double, lat: Double, lon: Double) = jdUt + 0.25
+            override fun nextSunset(jdUt: Double, lat: Double, lon: Double) = jdUt + 0.5
+        }
+        val zone = java.time.ZoneId.of("UTC")
+        val sunday = java.time.LocalDate.of(2026, 12, 6)
+        val d = DailyPanchangCalc.compute(fake, sunday, 0.0, 0.0, zone, CalcConfig())!!
+        assertEquals("Ravivara", d.vara)
+        assertEquals(java.time.LocalTime.of(6, 0), d.sunrise.atZone(zone).toLocalTime())
+        assertEquals(java.time.LocalTime.of(16, 30), d.rahuKaal.start.atZone(zone).toLocalTime())   // 8th eighth
+        assertEquals(java.time.LocalTime.of(12, 0), d.yamaganda.start.atZone(zone).toLocalTime())  // 5th eighth
+        assertEquals(listOf("Udveg", "Char", "Labh", "Amrit", "Kaal", "Shubh", "Rog", "Udveg"),
+            d.choghadiya.filter { !it.night }.map { it.name })
+        assertEquals(listOf("Shubh", "Amrit", "Char", "Rog", "Kaal", "Labh", "Udveg", "Shubh"),
+            d.choghadiya.filter { it.night }.map { it.name })
+        assertEquals(Planet.SUN, d.horas.first().lord)
+        assertEquals(Planet.VENUS, d.horas[1].lord)
+        assertTrue(d.nakshatra.endsAt != null && d.nakshatra.endsAt!!.isAfter(d.sunrise))
+    }
 }
