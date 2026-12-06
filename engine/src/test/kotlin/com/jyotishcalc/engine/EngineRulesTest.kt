@@ -211,4 +211,17 @@ class EngineRulesTest {
         assertEquals(Planet.VENUS, d.horas[1].lord)
         assertTrue(d.nakshatra.endsAt != null && d.nakshatra.endsAt!!.isAfter(d.sunrise))
     }
+
+    @Test fun aiPromptHasNoPersonalDataAndOutputIsFiltered() {
+        val c = chartWith(95.0, Planet.entries.filter { it != Planet.KETU }.associateWith { it.ordinal * 29.0 + 3.0 })
+        val user = AiPrompt.user(c, Highlights.compute(c, null))
+        assertFalse(user.contains(c.birth.name) && c.birth.name.length > 2)
+        assertFalse(user.contains("2000"))                                   // no birth year
+        assertTrue(user.contains("Lagna: Cancer"))
+        val (clean, removed) = AiPrompt.sanitize(
+            "You are warm and skilful. Money will come soon! Jupiter supports learning.\n\nYou may face an illness. Saturn asks for patience.")
+        assertTrue(removed)
+        assertEquals("You are warm and skilful. Jupiter supports learning.\n\nSaturn asks for patience.", clean)
+        assertEquals("Fine text." to false, AiPrompt.sanitize("Fine text."))
+    }
 }

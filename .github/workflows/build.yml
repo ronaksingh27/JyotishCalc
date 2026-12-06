@@ -18,6 +18,13 @@ jobs:
         run: ./gradlew :engine:test
       - name: Build debug APK and check the minified release build
         run: ./gradlew :app:assembleDebug :app:bundleRelease
+      - name: Privacy guard (no network permission in the final manifest)
+        run: |
+          m=$(find app/build/intermediates -path '*debug*' -name AndroidManifest.xml | grep -i merged | head -1)
+          [ -n "$m" ] || { echo "::error::merged manifest not found"; exit 1; }
+          echo "Checking $m"
+          if grep -E 'android.permission.(INTERNET|ACCESS_NETWORK_STATE)' "$m"; then echo "::error::Network permission found"; exit 1; fi
+          grep -o 'android.permission[.A-Z_]*' "$m" | sort -u || true
       - uses: actions/upload-artifact@v4
         with:
           name: jyotish-calc-debug-apk

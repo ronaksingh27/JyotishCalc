@@ -33,6 +33,16 @@ sealed interface Route {
     data object Match : Route
 }
 
+sealed interface AiState {
+    data object Hidden : AiState                       // unsupported phone: show nothing
+    data object NeedsDownload : AiState
+    data class Downloading(val percent: Int?) : AiState
+    data object Ready : AiState
+    data class Writing(val text: String) : AiState
+    data class Done(val text: String, val filtered: Boolean) : AiState
+    data class Failed(val message: String) : AiState
+}
+
 sealed interface ChartState {
     data object Loading : ChartState
     data class Ready(val chart: NatalChart, val transit: TransitReport?) : ChartState
@@ -106,6 +116,75 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun searchCities(q: String): List<City> = graph.cities.search(q)
 
+    // ---- on-device AI (Gemini Nano, supported phones only) -------------------------------
+    private val ai by lazy { com.jyotishcalc.ai.OnDeviceAi() }
+    private val _ai = MutableStateFlow<AiState>(AiState.Hidden)
+    val aiState: StateFlow<AiState> = _ai.asStateFlow()
+    private var aiJob: Job? = null
+
+    fun checkAi() {
+        if (_ai.value !is AiState.Hidden) return
+        viewModelScope.launch {
+            _ai.value = when (ai.availability()) {
+                com.jyotishcalc.ai.AiAvailability.AVAILABLE -> AiState.Ready
+                com.jyotishcalc.ai.AiAvailability.NEEDS_DOWNLOAD -> AiState.NeedsDownload
+                com.jyotishcalc.ai.AiAvailability.UNAVAILABLE -> AiState.Hidden
+            }
+        }
+    }
+
+    fun downloadAi() {
+        aiJob?.cancel()
+        aiJob = viewModelScope.launch {
+            var total = 0L
+            _ai.value = AiState.Downloading(null)
+            try {
+                ai.download().collect { s ->
+                    when (s) {
+                        is com.google.mlkit.genai.common.DownloadStatus.DownloadStarted -> {
+                            total = s.bytesToDownload; _ai.value = AiState.Downloading(0)
+                        }
+                        is com.google.mlkit.genai.common.DownloadStatus.DownloadProgress ->
+                            _ai.value = AiState.Downloading(if (total > 0) (s.totalBytesDownloaded * 100 / total).toInt() else null)
+                        is com.google.mlkit.genai.common.DownloadStatus.DownloadCompleted -> _ai.value = AiState.Ready
+                        is com.google.mlkit.genai.common.DownloadStatus.DownloadFailed ->
+                            _ai.value = AiState.Failed("Download failed: ${s.e.message}")
+                        else -> {}
+                    }
+                }
+            } catch (e: Exception) {
+                _ai.value = AiState.Failed("Download failed: ${e.message}")
+            }
+        }
+    }
+
+    fun explain(chart: NatalChart, highlights: List<com.jyotishcalc.engine.Highlight>) {
+        aiJob?.cancel()
+        aiJob = viewModelScope.launch {
+            val sb = StringBuilder()
+            _ai.value = AiState.Writing("")
+            try {
+                ai.stream(com.jyotishcalc.engine.AiPrompt.SYSTEM, com.jyotishcalc.engine.AiPrompt.user(chart, highlights))
+                    .collect { sb.append(it); _ai.value = AiState.Writing(sb.toString()) }
+                val (clean, filtered) = com.jyotishcalc.engine.AiPrompt.sanitize(sb.toString())
+                _ai.value = AiState.Done(clean, filtered)
+            } catch (e: Exception) {
+                _ai.value = AiState.Failed("Couldn't generate: ${e.message}")
+            }
+        }
+    }
+
+    /** A new chart must never show the previous person's explanation. */
+    private fun resetAiOutput() {
+        if (_ai.value is AiState.Writing || _ai.value is AiState.Done || _ai.value is AiState.Failed) {
+            aiJob?.cancel(); _ai.value = AiState.Ready
+        }
+    }
+
+    override fun onCleared() {
+        runCatching { ai.close() }
+    }
+
     // ---- daily panchang ---------------------------------------------------------------
     private val _todayDate = MutableStateFlow(java.time.LocalDate.now())
     val todayDate: StateFlow<java.time.LocalDate> = _todayDate.asStateFlow()
@@ -168,6 +247,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- calculation ------------------------------------------------------------------
     private fun computeChart(p: Profile) {
+        resetAiOutput()
         chartJob?.cancel()
         _chart.value = ChartState.Loading
         chartJob = viewModelScope.launch {

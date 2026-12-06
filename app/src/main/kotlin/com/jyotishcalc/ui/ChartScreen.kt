@@ -30,6 +30,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import com.jyotishcalc.engine.ChartExport
 import com.jyotishcalc.engine.Highlights
+import com.jyotishcalc.engine.Highlight
+import androidx.compose.material3.Button
+import androidx.compose.runtime.LaunchedEffect
+import android.content.Intent
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -224,6 +229,7 @@ private fun HighlightsTab(vm: MainViewModel, chart: NatalChart, transit: Transit
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        item(key = "ai") { AiCard(vm, chart, items) }
         for ((kind, group) in items.groupBy { it.kind }) {
             item(key = kind.name) {
                 Text(kind.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
@@ -236,6 +242,53 @@ private fun HighlightsTab(vm: MainViewModel, chart: NatalChart, transit: Transit
                         Text("Why: ${h.basis}", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Shown only on phones with Gemini Nano (AICore). Everything runs on the device. */
+@Composable
+private fun AiCard(vm: MainViewModel, chart: NatalChart, items: List<Highlight>) {
+    val state by vm.aiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { vm.checkAi() }
+    if (state is AiState.Hidden) return
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Explain in plain words", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            when (val s = state) {
+                AiState.Hidden -> {}
+                AiState.NeedsDownload -> {
+                    Text("This phone supports on-device AI (Gemini Nano). Android downloads the model once; after that, " +
+                        "explanations are written on your phone and nothing is sent anywhere.", style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { vm.downloadAi() }) { Text("Set up") }
+                }
+                is AiState.Downloading -> Text("Android is downloading the model" + (s.percent?.let { " ($it%)" } ?: "…") +
+                    " You can keep using the app.", style = MaterialTheme.typography.bodySmall)
+                AiState.Ready -> Button(onClick = { vm.explain(chart, items) }) { Text("Explain these highlights") }
+                is AiState.Writing -> Text(s.text.ifEmpty { "Writing…" }, style = MaterialTheme.typography.bodyMedium)
+                is AiState.Done -> {
+                    Text(s.text, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Written on this phone by Gemini Nano from the highlights below; it can be imperfect." +
+                            if (s.filtered) " Some sentences were removed by the safety filter." else "",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { ShareActions.copyText(context, "Chart explanation", s.text) }) { Text("Copy") }
+                        TextButton(onClick = { vm.explain(chart, items) }) { Text("Rewrite") }
+                        TextButton(onClick = {
+                            // Opens the issue form only; no chart data is attached.
+                            context.startActivity(Intent(Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/ronaksingh27/JyotishCalc/issues/new?title=Problem+with+AI+explanation")))
+                        }) { Text("Report") }
+                    }
+                }
+                is AiState.Failed -> {
+                    Text(s.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { vm.explain(chart, items) }) { Text("Try again") }
                 }
             }
         }
