@@ -136,4 +136,42 @@ class EngineRulesTest {
         val text = ChartExport.toText(chart, "test")
         assertTrue(text.contains("D60:") && text.contains("Lagna: Cancer"))
     }
+
+    private fun chartWith(asc: Double, lons: Map<Planet, Double>): NatalChart {
+        val fake = object : Ephemeris {
+            override fun position(jdUt: Double, planet: Planet, cfg: CalcConfig) =
+                BodyPosition(lons[planet] ?: if (planet == Planet.KETU) norm360(lons.getValue(Planet.RAHU) + 180) else 0.0, 0.0, 0.5)
+            override fun angles(jdUt: Double, lat: Double, lon: Double, cfg: CalcConfig) = Angles(asc, 0.0)
+            override fun ayanamsa(jdUt: Double, cfg: CalcConfig) = 24.0
+            override fun nextSunrise(jdUt: Double, lat: Double, lon: Double) = jdUt + 0.25
+            override fun nextSunset(jdUt: Double, lat: Double, lon: Double) = jdUt + 0.75
+        }
+        val birth = BirthData("t", java.time.LocalDateTime.of(2000, 1, 1, 12, 0), java.time.ZoneId.of("UTC"), 0.0, 0.0)
+        return ChartCalculator(fake).natal(birth)
+    }
+
+    @Test fun yogasDetectedWithReasons() {
+        // Cancer Lagna; Moon+Jupiter in Cancer (Jupiter exalted in 1st); Mars exalted in Capricorn (7th).
+        val c = chartWith(95.0, mapOf(
+            Planet.SUN to 200.0, Planet.MOON to 100.0, Planet.JUPITER to 98.0, Planet.MARS to 290.0,
+            Planet.MERCURY to 215.0, Planet.VENUS to 230.0, Planet.SATURN to 40.0, Planet.RAHU to 150.0,
+        ))
+        val titles = Highlights.compute(c, null).filter { it.kind == HighlightKind.YOGA }.map { it.title }
+        assertTrue("Gajakesari yoga" in titles, titles.toString())
+        assertTrue(titles.any { it.startsWith("Hamsa") }, titles.toString())
+        assertTrue(titles.any { it.startsWith("Ruchaka") }, titles.toString())
+        assertTrue("Mars is your yogakaraka" in titles, titles.toString())   // Mars rules 5th and 10th for Cancer
+        assertFalse(titles.any { it.startsWith("Bhadra") })
+    }
+
+    @Test fun highlightsAvoidOutcomePredictions() {
+        val banned = Regex("(?i)\\b(death|die|disease|illness|surgery|accident|lawsuit|court|money|wealth|debt|divorce)\\b")
+        for (asc in listOf(5.0, 95.0, 185.0, 275.0)) {
+            val c = chartWith(asc, Planet.entries.filter { it != Planet.KETU }.associateWith { it.ordinal * 41.0 + asc / 3 })
+            for (h in Highlights.compute(c, null)) {
+                assertFalse(banned.containsMatchIn(h.title + h.text + h.basis), h.toString())
+                assertTrue(h.basis.isNotBlank())
+            }
+        }
+    }
 }

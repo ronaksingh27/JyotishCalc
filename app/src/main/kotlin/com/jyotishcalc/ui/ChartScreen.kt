@@ -29,6 +29,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import com.jyotishcalc.engine.ChartExport
+import com.jyotishcalc.engine.Highlights
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,7 +81,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-private val TABS = listOf("Charts", "Planets", "Dasha", "Transits", "Panchang", "Ashtakavarga")
+private val TABS = listOf("Charts", "Highlights", "Planets", "Dasha", "Transits", "Panchang", "Ashtakavarga")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -157,10 +158,11 @@ fun ChartScreen(vm: MainViewModel, profile: Profile) {
                 is ChartState.Error -> Centered { Text("Could not calculate: ${s.message}", color = MaterialTheme.colorScheme.error) }
                 is ChartState.Ready -> when (tab) {
                     0 -> ChartsTab(s.chart, settings.chartStyle)
-                    1 -> PlanetsTab(s.chart)
-                    2 -> DashaTab(s.chart)
-                    3 -> TransitsTab(vm, s.chart, s.transit, settings.chartStyle)
-                    4 -> PanchangTab(s.chart)
+                    1 -> HighlightsTab(vm, s.chart, s.transit)
+                    2 -> PlanetsTab(s.chart)
+                    3 -> DashaTab(s.chart)
+                    4 -> TransitsTab(vm, s.chart, s.transit, settings.chartStyle)
+                    5 -> PanchangTab(s.chart)
                     else -> AshtakavargaTab(s.chart)
                 }
             }
@@ -209,6 +211,36 @@ private fun ChartsTab(chart: NatalChart, style: ChartStyle) {
 }
 
 private fun yesNo(b: Boolean) = if (b) "Yes" else ""
+
+// ------------------------------------------------------------------------------ Highlights
+@Composable
+private fun HighlightsTab(vm: MainViewModel, chart: NatalChart, transit: TransitReport?) {
+    val at by vm.transitAt.collectAsStateWithLifecycle()
+    val items = remember(chart, transit, at) { Highlights.compute(chart, transit, at) }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Text(
+                Highlights.DISCLAIMER + " Dasha and transits as of ${Fmt.date(at, ZoneId.systemDefault())}.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        for ((kind, group) in items.groupBy { it.kind }) {
+            item(key = kind.name) {
+                Text(kind.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+            }
+            items(group) { h ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(h.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(h.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                        Text("Why: ${h.basis}", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
+        }
+    }
+}
 
 // --------------------------------------------------------------------------------- Planets
 @Composable
