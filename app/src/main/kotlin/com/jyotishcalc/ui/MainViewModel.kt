@@ -212,6 +212,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _dayAi.value = if (cached != null) AiState.Done(cached, false) else AiState.Hidden
     }
 
+    /** User flagged the daily AI note: hide it and forget the cached copy. */
+    fun hideDayAi(profile: Profile, reading: com.jyotishcalc.engine.DailyReading) {
+        dayPrefs.edit().remove(dayKey(profile.id, reading)).apply()
+        _dayAi.value = AiState.Hidden
+    }
+
+    /** User flagged the Highlights AI text: hide it. */
+    fun hideHighlightsAi() {
+        if (_ai.value is AiState.Done || _ai.value is AiState.Failed) _ai.value = AiState.Ready
+    }
+
     fun explainDay(profile: Profile, reading: com.jyotishcalc.engine.DailyReading) {
         aiJob?.cancel()
         aiJob = viewModelScope.launch {

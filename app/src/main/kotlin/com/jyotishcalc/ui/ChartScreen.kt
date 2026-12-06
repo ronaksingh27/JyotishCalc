@@ -274,6 +274,8 @@ private fun AiCard(vm: MainViewModel, chart: NatalChart, items: List<Highlight>)
     val context = LocalContext.current
     LaunchedEffect(Unit) { vm.checkAi() }
     if (!settings.aiEnabled || state is AiState.Hidden || state is AiState.Checking) return
+    var reporting by remember { mutableStateOf(false) }
+    if (reporting) AiReportDialog(onDismiss = { reporting = false }) { reporting = false; vm.hideHighlightsAi() }
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Explain in plain words", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -298,11 +300,7 @@ private fun AiCard(vm: MainViewModel, chart: NatalChart, items: List<Highlight>)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { ShareActions.copyText(context, "Chart explanation", s.text) }) { Text("Copy") }
                         TextButton(onClick = { vm.explain(chart, items) }) { Text("Rewrite") }
-                        TextButton(onClick = {
-                            // Opens the issue form only; no chart data is attached.
-                            context.startActivity(Intent(Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/ronaksingh27/JyotishCalc/issues/new?title=Problem+with+AI+explanation")))
-                        }) { Text("Report") }
+                        TextButton(onClick = { reporting = true }) { Text("Report") }
                     }
                 }
                 is AiState.Failed -> {

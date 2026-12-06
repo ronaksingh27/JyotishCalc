@@ -44,6 +44,7 @@ The workflow uploads `play-store-bundle` (the `.aab` file for Play) as an artifa
    - **Target audience:** 18+ (simplest; avoids the Families policy)
    - **Data safety:** "No data collected" and "No data shared". This is accurate because the app has no internet permission.
    - **Government apps / Financial features / Health:** No
+   - **AI-generated content:** if Play Console asks, say that the app uses Google's on-device Gemini Nano (optional, off by default) to rephrase computed chart facts, and that users can report and hide AI text in the app ("Report" button).
 4. **Store listing:** use the text below. Screenshots: at least 2 phone screenshots (Charts tab, Highlights, Kundli matching, Today's panchang, Dasha). Feature graphic: 1024×500.
 5. **Testing → Closed testing → Create track:** upload `app-release.aab`, add release notes, then add testers as an email list (Google accounts). Save → Review → **Start rollout**.
 6. Share the **opt-in link** with testers. Each tester must open the link, accept, and install from Play, then **stay opted in for 14 days**.
@@ -79,6 +80,11 @@ DAILY PANCHANG
 • Tithi, Nakshatra, Yoga, Karana with end times
 • Rahu Kaal, Yamaganda, Gulika Kaal, Abhijit Muhurat
 • Choghadiya and Hora for day and night
+
+YOUR DAILY READING
+• A Daily tab for every chart: today's rating, Tarabala, Chandrabala and Chandrashtama with exact times
+• Your current Sookshma dasha and the planet changes that matter today
+• Optional on-device AI (supported phones) explains it in plain words, privately on your phone
 
 DASHA, TRANSITS AND HIGHLIGHTS
 • Vimshottari dasha: Mahadasha to Prana, with the running period highlighted

@@ -261,13 +261,16 @@ fun DailyCard(vm: MainViewModel, profile: com.jyotishcalc.data.Profile, r: com.j
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     var showWhy by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.checkAi() }
+    if (reporting) AiReportDialog(onDismiss = { reporting = false }) { reporting = false; vm.hideDayAi(profile, r) }
     val cs = MaterialTheme.colorScheme
-    val (accent, tint) = when (r.rating) {
-        com.jyotishcalc.engine.DayRating.FAVOURABLE -> cs.primary to cs.primaryContainer
-        com.jyotishcalc.engine.DayRating.CAREFUL -> cs.error to cs.errorContainer
-        com.jyotishcalc.engine.DayRating.MIXED -> cs.secondary to cs.secondaryContainer
+    val accent = when (r.rating) {
+        com.jyotishcalc.engine.DayRating.FAVOURABLE -> Signal.good()
+        com.jyotishcalc.engine.DayRating.CAREFUL -> Signal.caution()
+        com.jyotishcalc.engine.DayRating.MIXED -> Signal.mixed()
     }
+    val tint = accent.copy(alpha = 0.12f)
     val alert = r.lines.firstOrNull { it.title.startsWith("Chandrashtama until") }
     val rows = r.lines.filter { it !== alert }
 
@@ -278,7 +281,7 @@ fun DailyCard(vm: MainViewModel, profile: com.jyotishcalc.data.Profile, r: com.j
         Column {
             // Header band: date, whose chart, and the day's rating as the headline.
             Column(
-                Modifier.fillMaxWidth().background(tint.copy(alpha = 0.55f)).padding(horizontal = 18.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().background(tint).padding(horizontal = 18.dp, vertical = 14.dp),
             ) {
                 Text(
                     "TODAY · ${dayHeader.format(r.date).uppercase()}",
@@ -323,22 +326,14 @@ fun DailyCard(vm: MainViewModel, profile: com.jyotishcalc.data.Profile, r: com.j
                 }
 
                 rows.forEach { l ->
-                    Row(verticalAlignment = Alignment.Top) {
-                        Box(
-                            Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(
-                                when (l.tone) {
-                                    com.jyotishcalc.engine.Tone.GOOD -> cs.primary
-                                    com.jyotishcalc.engine.Tone.CAUTION -> cs.error
-                                    com.jyotishcalc.engine.Tone.NEUTRAL -> cs.outline
-                                },
-                            ),
-                        )
-                        Column(Modifier.padding(start = 12.dp)) {
-                            Text(l.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-                            Text(l.text, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                            if (showWhy) Text(l.basis, style = MaterialTheme.typography.labelSmall, color = cs.outline,
-                                modifier = Modifier.padding(top = 2.dp))
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(l.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                            ToneTag(l.tone)
                         }
+                        Text(l.text, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        if (showWhy) Text(l.basis, style = MaterialTheme.typography.labelSmall, color = cs.outline,
+                            modifier = Modifier.padding(top = 2.dp))
                     }
                 }
             }
@@ -353,10 +348,7 @@ fun DailyCard(vm: MainViewModel, profile: com.jyotishcalc.data.Profile, r: com.j
                 }
                 Spacer(Modifier.weight(1f))
                 if (dayAi is AiState.Done) {
-                    TextButton(onClick = {
-                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://github.com/ronaksingh27/JyotishCalc/issues/new?title=Problem+with+AI+daily+note")))
-                    }) { Text("Report") }
+                    TextButton(onClick = { reporting = true }) { Text("Report") }
                 }
             }
         }
