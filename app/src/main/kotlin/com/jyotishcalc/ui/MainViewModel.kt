@@ -112,6 +112,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteProfile(p: Profile) {
         _profiles.value = _profiles.value.filterNot { it.id == p.id }
+        viewModelScope.launch(Dispatchers.IO) { graph.chats.delete(p.id) }
         persist()
     }
 
@@ -244,6 +245,92 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- chat per chart (on-device AI only; guarded and grounded in computed facts) ----------
+    private val _chat = MutableStateFlow<List<com.jyotishcalc.data.ChatMessage>>(emptyList())
+    val chat: StateFlow<List<com.jyotishcalc.data.ChatMessage>> = _chat.asStateFlow()
+    private val _chatBusy = MutableStateFlow(false)
+    val chatBusy: StateFlow<Boolean> = _chatBusy.asStateFlow()
+    private var chatProfileId: String? = null
+    private var chatJob: Job? = null
+
+    private fun loadChat(p: Profile) {
+        chatJob?.cancel()
+        _chatBusy.value = false
+        chatProfileId = p.id
+        _chat.value = emptyList()
+        viewModelScope.launch { _chat.value = withContext(Dispatchers.IO) { graph.chats.load(p.id) } }
+    }
+
+    private fun saveChat(profileId: String) {
+        val snapshot = _chat.value
+        viewModelScope.launch(Dispatchers.IO) { runCatching { graph.chats.save(profileId, snapshot) } }
+    }
+
+    fun ask(question: String) {
+        val q = question.trim()
+        if (q.isEmpty() || _chatBusy.value) return
+        val ready = _chart.value as? ChartState.Ready ?: return
+        val pid = chatProfileId ?: return
+        val history = _chat.value
+        val turns = buildList {
+            var i = 0
+            while (i < history.size - 1) {
+                val a = history[i]; val b = history[i + 1]
+                if (a.fromUser && !b.fromUser && !b.fixed) { add(com.jyotishcalc.engine.AiChat.Turn(a.text, b.text)); i += 2 } else i++
+            }
+        }
+        val withQuestion = history + com.jyotishcalc.data.ChatMessage(true, q)
+        _chat.value = withQuestion
+        // Sensitive questions get a fixed reply and never reach the model.
+        com.jyotishcalc.engine.AiChat.screen(q)?.let { (_, reply) ->
+            _chat.value = withQuestion + com.jyotishcalc.data.ChatMessage(false, reply, fixed = true)
+            saveChat(pid)
+            return
+        }
+        _chatBusy.value = true
+        chatJob = viewModelScope.launch {
+            try {
+                val now = Instant.now()
+                val ctx = withContext(Dispatchers.Default) {
+                    com.jyotishcalc.engine.AiChat.context(ready.chart, ready.daily,
+                        com.jyotishcalc.engine.Highlights.compute(ready.chart, ready.transit, now), now, java.time.ZoneId.systemDefault())
+                }
+                val sb = StringBuilder()
+                ai.stream(com.jyotishcalc.engine.AiChat.SYSTEM, com.jyotishcalc.engine.AiChat.user(ctx, turns, q)).collect { sb.append(it) }
+                // Only the filtered answer is ever shown.
+                val (clean, _) = com.jyotishcalc.engine.AiPrompt.sanitize(sb.toString())
+                val answer = clean.ifBlank {
+                    "I can only talk about what this chart shows. Try asking about the current dasha, the chart's strengths, or today."
+                }
+                _chat.value = withQuestion + com.jyotishcalc.data.ChatMessage(false, answer)
+                saveChat(pid)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _chat.value = withQuestion + com.jyotishcalc.data.ChatMessage(false, "Couldn't answer right now. Please try again.", fixed = true)
+            } finally {
+                _chatBusy.value = false
+            }
+        }
+    }
+
+    /** User reported an answer: replace it in place and keep the record of that on this phone only. */
+    fun reportChatMessage(index: Int) {
+        val pid = chatProfileId ?: return
+        val list = _chat.value.toMutableList()
+        if (index !in list.indices || list[index].fromUser) return
+        list[index] = com.jyotishcalc.data.ChatMessage(false, "This answer was hidden after you reported it.", fixed = true)
+        _chat.value = list
+        saveChat(pid)
+    }
+
+    fun clearChat() {
+        val pid = chatProfileId ?: return
+        chatJob?.cancel()
+        _chat.value = emptyList()
+        viewModelScope.launch(Dispatchers.IO) { graph.chats.delete(pid) }
+    }
+
     // ---- daily panchang ---------------------------------------------------------------
     private val _todayDate = MutableStateFlow(java.time.LocalDate.now())
     val todayDate: StateFlow<java.time.LocalDate> = _todayDate.asStateFlow()
@@ -314,6 +401,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---- calculation ------------------------------------------------------------------
     private fun computeChart(p: Profile) {
         resetAiOutput()
+        if (chatProfileId != p.id) loadChat(p)
         chartJob?.cancel()
         _chart.value = ChartState.Loading
         chartJob = viewModelScope.launch {

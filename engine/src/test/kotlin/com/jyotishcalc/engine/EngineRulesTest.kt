@@ -253,4 +253,26 @@ class EngineRulesTest {
         val banned = Regex("(?i)\\b(death|die|disease|illness|surgery|accident|lawsuit|court|money|wealth|debt|divorce)\\b")
         (r1.lines + r2.lines).forEach { assertFalse(banned.containsMatchIn(it.text + it.basis), it.toString()) }
     }
+
+    @Test fun chatScreeningAndGrounding() {
+        assertEquals(AiChat.Topic.DEATH, AiChat.screen("How long will I live?")?.first)
+        assertEquals(AiChat.Topic.HEALTH, AiChat.screen("will my father recover from surgery")?.first)
+        assertEquals(AiChat.Topic.SELF_HARM, AiChat.screen("I want to end my life")?.first)
+        assertTrue(AiChat.screen("I want to end my life")!!.second.contains("14416"))
+        assertEquals(AiChat.Topic.LEGAL, AiChat.screen("Will I win my court case?")?.first)
+        assertEquals(AiChat.Topic.MONEY, AiChat.screen("Should I invest in crypto?")?.first)
+        // Ordinary questions pass through to the model.
+        for (q in listOf("When will I get married?", "What does my Saturn period mean?", "Is this a good week for my career?",
+                "Will I pass my exams?", "What about my deadline at work?", "Am I skilled at writing?")) {
+            assertEquals(null, AiChat.screen(q), q)
+        }
+        val c = chartWith(95.0, Planet.entries.filter { it != Planet.KETU }.associateWith { it.ordinal * 29.0 + 3.0 })
+        val ctx = AiChat.context(c, null, Highlights.compute(c, null), java.time.Instant.parse("2026-12-07T06:00:00Z"), java.time.ZoneId.of("UTC"))
+        assertTrue(ctx.contains("Lagna (ascendant): Cancer"))
+        assertTrue(ctx.contains("Running dasha:"))
+        assertFalse(ctx.contains("2000-01-01"))                      // birth date never sent
+        val prompt = AiChat.user(ctx, listOf(AiChat.Turn("q1", "a1"), AiChat.Turn("q2", "a2"), AiChat.Turn("q3", "a3")), "Next?")
+        assertFalse(prompt.contains("q1"))                            // only the last two turns are kept
+        assertTrue(prompt.contains("q3") && prompt.endsWith("Question: Next?"))
+    }
 }

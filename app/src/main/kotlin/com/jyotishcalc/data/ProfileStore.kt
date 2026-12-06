@@ -85,7 +85,7 @@ class ProfileStore(context: Context) {
     }
 }
 
-private object Crypto {
+internal object Crypto {
     private const val ALIAS = "jyotish_profiles_v1"
     private const val TRANSFORM = "AES/GCM/NoPadding"
 

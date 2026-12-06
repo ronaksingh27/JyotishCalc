@@ -15,6 +15,7 @@ class JyotishApp : Application() {
     val profiles by lazy { ProfileStore(this) }
     val settings by lazy { SettingsStore(this) }
     val cities by lazy { CityDb(this) }
+    val chats by lazy { com.jyotishcalc.data.ChatStore(this) }
 
     /** First access copies the ~2 MB ephemeris files out of the APK once (off the main thread). */
     val ephemeris: Ephemeris by lazy { SwissEphemeris(installEphemeris().absolutePath) }

@@ -93,7 +93,13 @@ private val TABS = listOf("Charts", "Daily", "Highlights", "Planets", "Dasha", "
 fun ChartScreen(vm: MainViewModel, profile: Profile) {
     val state by vm.chart.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tabName by rememberSaveable { mutableStateOf(TABS.first()) }
+    val aiState by vm.aiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.checkAi() }
+    // "Ask" exists only on phones that can run Gemini Nano; everywhere else the tab is absent.
+    val supportsAi = aiState !is AiState.Hidden && aiState !is AiState.Checking
+    val tabs = if (supportsAi) TABS.take(2) + "Ask" + TABS.drop(2) else TABS
+    val tab = tabs.indexOf(tabName).coerceAtLeast(0)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val measurer = rememberTextMeasurer()
@@ -156,19 +162,20 @@ fun ChartScreen(vm: MainViewModel, profile: Profile) {
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-                TABS.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
+                tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tabName = t }, text = { Text(t) }) }
             }
             when (val s = state) {
                 ChartState.Loading -> Centered { CircularProgressIndicator() }
                 is ChartState.Error -> Centered { Text("Could not calculate: ${s.message}", color = MaterialTheme.colorScheme.error) }
-                is ChartState.Ready -> when (tab) {
-                    0 -> ChartsTab(s.chart, settings.chartStyle)
-                    1 -> DailyTab(vm, profile, s.daily)
-                    2 -> HighlightsTab(vm, s.chart, s.transit)
-                    3 -> PlanetsTab(s.chart)
-                    4 -> DashaTab(s.chart)
-                    5 -> TransitsTab(vm, s.chart, s.transit, settings.chartStyle)
-                    6 -> PanchangTab(s.chart)
+                is ChartState.Ready -> when (tabs[tab]) {
+                    "Charts" -> ChartsTab(s.chart, settings.chartStyle)
+                    "Daily" -> DailyTab(vm, profile, s.daily)
+                    "Ask" -> AskTab(vm)
+                    "Highlights" -> HighlightsTab(vm, s.chart, s.transit)
+                    "Planets" -> PlanetsTab(s.chart)
+                    "Dasha" -> DashaTab(s.chart)
+                    "Transits" -> TransitsTab(vm, s.chart, s.transit, settings.chartStyle)
+                    "Panchang" -> PanchangTab(s.chart)
                     else -> AshtakavargaTab(s.chart)
                 }
             }
