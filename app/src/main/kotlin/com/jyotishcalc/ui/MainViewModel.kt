@@ -1,0 +1,147 @@
+package com.jyotishcalc.ui
+
+import android.app.Application
+import androidx.compose.runtime.mutableStateListOf
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.jyotishcalc.JyotishApp
+import com.jyotishcalc.data.AppSettings
+import com.jyotishcalc.data.City
+import com.jyotishcalc.data.Profile
+import com.jyotishcalc.engine.NatalChart
+import com.jyotishcalc.engine.TransitReport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
+
+sealed interface Route {
+    data object Profiles : Route
+    data class Edit(val profile: Profile?) : Route
+    data class Chart(val profile: Profile) : Route
+    data object Settings : Route
+}
+
+sealed interface ChartState {
+    data object Loading : ChartState
+    data class Ready(val chart: NatalChart, val transit: TransitReport?) : ChartState
+    data class Error(val message: String) : ChartState
+}
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val graph = app as JyotishApp
+
+    /** Simple back stack; survives rotation because it lives in the ViewModel. */
+    val backStack = mutableStateListOf<Route>(Route.Profiles)
+    val route: Route get() = backStack.last()
+
+    private val _profiles = MutableStateFlow<List<Profile>>(emptyList())
+    val profiles: StateFlow<List<Profile>> = _profiles.asStateFlow()
+
+    private val _settings = MutableStateFlow(AppSettings())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    private val _chart = MutableStateFlow<ChartState>(ChartState.Loading)
+    val chart: StateFlow<ChartState> = _chart.asStateFlow()
+
+    private val _transitAt = MutableStateFlow(Instant.now())
+    val transitAt: StateFlow<Instant> = _transitAt.asStateFlow()
+
+    private var chartJob: Job? = null
+    private var transitJob: Job? = null
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            _settings.value = graph.settings.load()
+            _profiles.value = graph.profiles.load()
+            graph.cities.preload()
+            graph.ephemeris          // install ephemeris + load native lib before the first chart
+        }
+    }
+
+    // ---- navigation -------------------------------------------------------------------
+    fun navigate(r: Route) {
+        if (r is Route.Chart) computeChart(r.profile)
+        backStack.add(r)
+    }
+
+    fun back(): Boolean {
+        if (backStack.size <= 1) return false
+        backStack.removeAt(backStack.lastIndex)
+        (route as? Route.Chart)?.let { computeChart(it.profile) }
+        return true
+    }
+
+    // ---- profiles ---------------------------------------------------------------------
+    fun saveProfile(p: Profile) {
+        val updated = _profiles.value.filterNot { it.id == p.id } + p
+        _profiles.value = updated.sortedBy { it.name.lowercase() }
+        persist()
+        backStack.removeAt(backStack.lastIndex)            // leave the edit screen
+        if (route is Route.Chart) backStack.removeAt(backStack.lastIndex)
+        navigate(Route.Chart(p))
+    }
+
+    fun deleteProfile(p: Profile) {
+        _profiles.value = _profiles.value.filterNot { it.id == p.id }
+        persist()
+    }
+
+    private fun persist() {
+        val snapshot = _profiles.value
+        viewModelScope.launch(Dispatchers.IO) { graph.profiles.save(snapshot) }
+    }
+
+    fun searchCities(q: String): List<City> = graph.cities.search(q)
+
+    // ---- settings ---------------------------------------------------------------------
+    fun updateSettings(s: AppSettings) {
+        _settings.value = s
+        viewModelScope.launch(Dispatchers.IO) { graph.settings.save(s) }
+    }
+
+    // ---- calculation ------------------------------------------------------------------
+    private fun computeChart(p: Profile) {
+        chartJob?.cancel()
+        _chart.value = ChartState.Loading
+        chartJob = viewModelScope.launch {
+            _chart.value = withContext(Dispatchers.Default) {
+                try {
+                    val natal = graph.calculator.natal(p.toBirthData(), _settings.value.calcConfig)
+                    ChartState.Ready(natal, null)
+                } catch (e: Exception) {
+                    ChartState.Error(e.message ?: "Calculation failed")
+                }
+            }
+            refreshTransit()
+        }
+    }
+
+    fun setTransitAt(at: Instant) {
+        _transitAt.value = at
+        refreshTransit()
+    }
+
+    private fun refreshTransit() {
+        val ready = _chart.value as? ChartState.Ready ?: return
+        transitJob?.cancel()
+        transitJob = viewModelScope.launch {
+            val report = withContext(Dispatchers.Default) {
+                runCatching { graph.transits.report(ready.chart, _transitAt.value) }.getOrNull()
+            }
+            val current = _chart.value
+            if (current is ChartState.Ready && current.chart === ready.chart) {
+                _chart.value = current.copy(transit = report)
+            }
+        }
+    }
+
+    /** Re-run the open chart after settings change. */
+    fun recomputeOpenChart() {
+        backStack.filterIsInstance<Route.Chart>().lastOrNull()?.let { computeChart(it.profile) }
+    }
+}

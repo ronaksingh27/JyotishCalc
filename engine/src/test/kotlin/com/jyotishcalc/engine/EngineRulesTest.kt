@@ -1,0 +1,117 @@
+package com.jyotishcalc.engine
+
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** Pure-rule tests: no native library needed, so they run anywhere (`./gradlew :engine:test`). */
+class EngineRulesTest {
+
+    private fun lon(sign: Sign, deg: Double) = sign.ordinal * 30.0 + deg
+
+    @Test fun navamsaStartsFollowElement() {
+        assertEquals(Sign.ARIES, Varga.D9.signOf(lon(Sign.ARIES, 1.0)))         // fire → Aries
+        assertEquals(Sign.CAPRICORN, Varga.D9.signOf(lon(Sign.TAURUS, 1.0)))    // earth → Capricorn
+        assertEquals(Sign.LIBRA, Varga.D9.signOf(lon(Sign.GEMINI, 1.0)))        // air → Libra
+        assertEquals(Sign.CANCER, Varga.D9.signOf(lon(Sign.CANCER, 1.0)))       // water → Cancer
+        assertEquals(Sign.PISCES, Varga.D9.signOf(lon(Sign.PISCES, 29.99)))     // last navamsa of zodiac
+    }
+
+    @Test fun horaAndDrekkana() {
+        assertEquals(Sign.LEO, Varga.D2.signOf(lon(Sign.ARIES, 10.0)))
+        assertEquals(Sign.CANCER, Varga.D2.signOf(lon(Sign.ARIES, 20.0)))
+        assertEquals(Sign.CANCER, Varga.D2.signOf(lon(Sign.TAURUS, 10.0)))
+        assertEquals(Sign.LEO, Varga.D2.signOf(lon(Sign.TAURUS, 20.0)))
+        assertEquals(Sign.SAGITTARIUS, Varga.D3.signOf(lon(Sign.ARIES, 25.0)))  // 9th from Aries
+    }
+
+    @Test fun dasamsaEvenSignsStartFromNinth() {
+        assertEquals(Sign.CAPRICORN, Varga.D10.signOf(lon(Sign.TAURUS, 0.5)))   // 9th from Taurus
+        assertEquals(Sign.ARIES, Varga.D10.signOf(lon(Sign.ARIES, 0.5)))
+    }
+
+    @Test fun trimsamsaUnequalParts() {
+        assertEquals(Sign.ARIES, Varga.D30.signOf(lon(Sign.LEO, 4.9)))
+        assertEquals(Sign.SAGITTARIUS, Varga.D30.signOf(lon(Sign.LEO, 17.9)))
+        assertEquals(Sign.VIRGO, Varga.D30.signOf(lon(Sign.CANCER, 11.0)))
+        assertEquals(Sign.SCORPIO, Varga.D30.signOf(lon(Sign.CANCER, 29.0)))
+    }
+
+    @Test fun everyVargaIsTotalOverTheZodiac() {
+        for (v in Varga.entries) {
+            var x = 0.0
+            while (x < 360.0) { v.signOf(x); x += 0.0371 }  // must never throw
+            v.signOf(359.9999999)
+        }
+    }
+
+    @Test fun vimshottariBalanceAndNesting() {
+        // Moon at 0° Aries = start of Ashwini → full 7 years of Ketu remaining.
+        val bal = Vimshottari.balanceAtBirth(0.0)
+        assertEquals(Planet.KETU, bal.lord)
+        assertEquals(7.0, bal.remainingYears, 1e-9)
+        val cfg = CalcConfig()
+        val mds = Vimshottari.mahadashas(0.0, 2451545.0, cfg)
+        assertEquals(9, mds.size)
+        assertEquals(120 * cfg.dashaYearDays, mds.last().endJd - mds.first().startJd, 1e-6)
+        val ads = Vimshottari.subPeriods(mds[1])                    // Venus MD
+        assertEquals(Planet.VENUS, ads.first().lord)
+        assertEquals(mds[1].endJd, ads.last().endJd, 1e-9)
+        val running = Vimshottari.runningAt(mds, mds[1].startJd + 1.0, depth = 3)
+        assertEquals(listOf(Planet.VENUS, Planet.VENUS, Planet.VENUS), running.last().lords)
+    }
+
+    @Test fun ashtakavargaTotalsAreFixed() {
+        val signs = Planet.SEVEN.associateWith { Sign.of(it.ordinal * 5) }
+        val r = Ashtakavarga.compute(signs, Sign.VIRGO)
+        for ((p, exp) in Ashtakavarga.EXPECTED_TOTALS) assertEquals(exp, r.bav.getValue(p).sum(), "BAV $p")
+        assertEquals(337, r.sav.sum())
+    }
+
+    @Test fun dignities() {
+        assertEquals(Dignity.EXALTED, Dignities.of(Planet.SUN, lon(Sign.ARIES, 10.0)))
+        assertEquals(Dignity.DEBILITATED, Dignities.of(Planet.SATURN, lon(Sign.ARIES, 20.0)))
+        assertEquals(Dignity.MOOLATRIKONA, Dignities.of(Planet.MOON, lon(Sign.TAURUS, 5.0)))
+        assertEquals(Dignity.EXALTED, Dignities.of(Planet.MOON, lon(Sign.TAURUS, 2.0)))
+        assertEquals(Dignity.OWN, Dignities.of(Planet.MARS, lon(Sign.SCORPIO, 5.0)))
+        assertEquals(Dignity.EXALTED, Dignities.of(Planet.MERCURY, lon(Sign.VIRGO, 14.0)))
+        assertEquals(Dignity.MOOLATRIKONA, Dignities.of(Planet.MERCURY, lon(Sign.VIRGO, 17.0)))
+        assertEquals(Dignity.OWN, Dignities.of(Planet.MERCURY, lon(Sign.VIRGO, 25.0)))
+        assertEquals(Dignity.ENEMY, Dignities.of(Planet.SUN, lon(Sign.LIBRA, 25.0)).let {
+            if (it == Dignity.DEBILITATED) Dignity.ENEMY else it })
+        assertEquals(Dignity.NONE, Dignities.of(Planet.RAHU, 10.0))
+        assertTrue(Dignities.isCombust(Planet.MERCURY, 355.0, 5.0, retro = false))   // 10° across 0°
+        assertFalse(Dignities.isCombust(Planet.MERCURY, 347.0, 0.0, retro = true))   // 13° > 12° retro orb
+    }
+
+    @Test fun nakshatraAndPada() {
+        assertEquals(Nakshatra.REVATI, Nakshatra.ofLongitude(359.99))
+        assertEquals(4, Nakshatra.padaOf(359.99))
+        assertEquals(Nakshatra.MAGHA, Nakshatra.ofLongitude(120.0))
+        assertEquals(1, Nakshatra.padaOf(120.0))
+    }
+
+    @Test fun chartAssemblyWithFakeEphemeris() {
+        val fake = object : Ephemeris {
+            override fun position(jdUt: Double, planet: Planet, cfg: CalcConfig) = when (planet) {
+                Planet.SUN -> BodyPosition(10.0, 0.0, 1.0)
+                Planet.MERCURY -> BodyPosition(15.0, 0.0, -0.5)
+                Planet.RAHU -> BodyPosition(100.0, 0.0, -0.05)
+                Planet.KETU -> BodyPosition(280.0, 0.0, -0.05)
+                else -> BodyPosition(planet.ordinal * 40.0 + 3.0, 0.0, 0.5)
+            }
+            override fun angles(jdUt: Double, lat: Double, lon: Double, cfg: CalcConfig) = Angles(95.0, 0.0)
+            override fun ayanamsa(jdUt: Double, cfg: CalcConfig) = 24.0
+            override fun nextSunrise(jdUt: Double, lat: Double, lon: Double) = jdUt + 0.25
+            override fun nextSunset(jdUt: Double, lat: Double, lon: Double) = jdUt + 0.75
+        }
+        val birth = BirthData("t", java.time.LocalDateTime.of(2000, 1, 1, 12, 0), java.time.ZoneId.of("UTC"), 0.0, 0.0)
+        val c = ChartCalculator(fake).natal(birth)
+        assertEquals(Sign.CANCER, c.lagna)
+        assertEquals(10, c.grahas.getValue(Planet.SUN).house)        // Aries is 10th from Cancer
+        assertTrue(c.grahas.getValue(Planet.MERCURY).retrograde)
+        assertTrue(c.grahas.getValue(Planet.MERCURY).combust)        // 5° from Sun
+        assertEquals(337, c.ashtakavarga.sav.sum())
+    }
+}

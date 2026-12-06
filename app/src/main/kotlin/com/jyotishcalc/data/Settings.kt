@@ -1,0 +1,43 @@
+package com.jyotishcalc.data
+
+import android.content.Context
+import com.jyotishcalc.engine.Ayanamsa
+import com.jyotishcalc.engine.CalcConfig
+import com.jyotishcalc.engine.NodeType
+
+enum class ChartStyle(val label: String) { NORTH("North Indian"), SOUTH("South Indian") }
+
+data class AppSettings(
+    val ayanamsa: Ayanamsa = Ayanamsa.LAHIRI,
+    val nodeType: NodeType = NodeType.MEAN,
+    val chartStyle: ChartStyle = ChartStyle.NORTH,
+    val dashaYearDays: Double = 365.2425,
+) {
+    val calcConfig: CalcConfig get() = CalcConfig(ayanamsa, nodeType, dashaYearDays)
+}
+
+class SettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    fun load(): AppSettings {
+        val d = AppSettings()
+        return AppSettings(
+            ayanamsa = enumOr(prefs.getString("ayanamsa", null), d.ayanamsa),
+            nodeType = enumOr(prefs.getString("node", null), d.nodeType),
+            chartStyle = enumOr(prefs.getString("style", null), d.chartStyle),
+            dashaYearDays = prefs.getString("dashaYear", null)?.toDoubleOrNull() ?: d.dashaYearDays,
+        )
+    }
+
+    fun save(s: AppSettings) {
+        prefs.edit()
+            .putString("ayanamsa", s.ayanamsa.name)
+            .putString("node", s.nodeType.name)
+            .putString("style", s.chartStyle.name)
+            .putString("dashaYear", s.dashaYearDays.toString())
+            .apply()
+    }
+
+    private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
+        name?.let { runCatching { enumValueOf<E>(it) }.getOrNull() } ?: default
+}
