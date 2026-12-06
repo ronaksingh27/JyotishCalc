@@ -4,6 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -253,64 +260,120 @@ fun YourDayCard(vm: MainViewModel) {
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val aiAvailable by vm.aiState.collectAsStateWithLifecycle()
     val dayAi by vm.dayAi.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
+    var showWhy by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.checkAi() }
+
     val d = day
     if (d == null) {
         if (profiles.size > 1) {
             Text("Tap ★ next to your own chart to see Your day here.",
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
     val r = d.reading
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Your day · ${d.profile.name}", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                Text(r.rating.label, fontWeight = FontWeight.SemiBold, color = when (r.rating) {
-                    com.jyotishcalc.engine.DayRating.FAVOURABLE -> MaterialTheme.colorScheme.primary
-                    com.jyotishcalc.engine.DayRating.CAREFUL -> MaterialTheme.colorScheme.error
-                    com.jyotishcalc.engine.DayRating.MIXED -> MaterialTheme.colorScheme.onSurfaceVariant
-                })
+    val cs = MaterialTheme.colorScheme
+    val (accent, tint) = when (r.rating) {
+        com.jyotishcalc.engine.DayRating.FAVOURABLE -> cs.primary to cs.primaryContainer
+        com.jyotishcalc.engine.DayRating.CAREFUL -> cs.error to cs.errorContainer
+        com.jyotishcalc.engine.DayRating.MIXED -> cs.secondary to cs.secondaryContainer
+    }
+    val alert = r.lines.firstOrNull { it.title.startsWith("Chandrashtama until") }
+    val rows = r.lines.filter { it !== alert }
+
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHigh),
+    ) {
+        Column {
+            // Header band: date, whose chart, and the day's rating as the headline.
+            Column(
+                Modifier.fillMaxWidth().background(tint.copy(alpha = 0.55f)).padding(horizontal = 18.dp, vertical = 14.dp),
+            ) {
+                Text(
+                    "YOUR DAY · ${dayHeader.format(r.date).uppercase()}",
+                    style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, letterSpacing = 1.2.sp,
+                )
+                Text(r.rating.label, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
+                    color = accent, modifier = Modifier.padding(top = 2.dp))
+                Text(d.profile.name, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
-            when (val a = dayAi) {
-                is AiState.Writing -> Text(a.text.ifEmpty { "Writing…" }, style = MaterialTheme.typography.bodyMedium)
-                is AiState.Done -> {
-                    Text(a.text, style = MaterialTheme.typography.bodyMedium)
-                    Text("Written on this phone by Gemini Nano from the facts below; it can be imperfect." +
-                        if (a.filtered) " Some sentences were removed by the safety filter." else "",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                is AiState.Failed -> Text(a.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                else -> {}
-            }
-            r.lines.forEach { l ->
-                Column {
-                    Text(l.text, style = MaterialTheme.typography.bodyMedium)
-                    Text("Why: ${l.basis}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            val canAi = aiAvailable is AiState.Ready || aiAvailable is AiState.Done || aiAvailable is AiState.Writing
-            if (canAi && dayAi !is AiState.Writing) {
-                Row {
-                    TextButton(onClick = { vm.explainDay() }) {
-                        Text(if (dayAi is AiState.Done) "Rewrite in plain words" else "Explain in plain words")
+
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                alert?.let { a ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.errorContainer).padding(12.dp),
+                    ) {
+                        Column {
+                            Text(a.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = cs.onErrorContainer)
+                            Text(a.text, style = MaterialTheme.typography.bodySmall, color = cs.onErrorContainer)
+                            if (showWhy) Text(a.basis, style = MaterialTheme.typography.labelSmall, color = cs.onErrorContainer.copy(alpha = 0.75f),
+                                modifier = Modifier.padding(top = 4.dp))
+                        }
                     }
-                    if (dayAi is AiState.Done) {
-                        TextButton(onClick = {
-                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://github.com/ronaksingh27/JyotishCalc/issues/new?title=Problem+with+AI+daily+note")))
-                        }) { Text("Report") }
+                }
+
+                // Optional on-device AI note, shown as a quote above the facts.
+                when (val ai = if (settings.aiEnabled) dayAi else AiState.Hidden) {
+                    is AiState.Writing, is AiState.Done -> Row(Modifier.fillMaxWidth()) {
+                        Box(Modifier.width(3.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(2.dp)).background(accent))
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(
+                                (ai as? AiState.Writing)?.text?.ifEmpty { "Writing…" } ?: (ai as AiState.Done).text,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            if (ai is AiState.Done) Text(
+                                "Written on this phone by Gemini Nano" + if (ai.filtered) " · some sentences removed by the safety filter" else "",
+                                style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                    is AiState.Failed -> Text(ai.message, style = MaterialTheme.typography.bodySmall, color = cs.error)
+                    else -> {}
+                }
+
+                rows.forEach { l ->
+                    Row(verticalAlignment = Alignment.Top) {
+                        Box(
+                            Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(
+                                when (l.tone) {
+                                    com.jyotishcalc.engine.Tone.GOOD -> cs.primary
+                                    com.jyotishcalc.engine.Tone.CAUTION -> cs.error
+                                    com.jyotishcalc.engine.Tone.NEUTRAL -> cs.outline
+                                },
+                            ),
+                        )
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(l.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                            Text(l.text, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            if (showWhy) Text(l.basis, style = MaterialTheme.typography.labelSmall, color = cs.outline,
+                                modifier = Modifier.padding(top = 2.dp))
+                        }
                     }
                 }
-            } else if (aiAvailable is AiState.NeedsDownload) {
-                Text("On-device AI can explain this in plain words: set it up from any chart's Highlights tab.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Traditional guidance for reflection, not advice. Times are in your phone's time zone.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            // Actions: one quiet row.
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { showWhy = !showWhy }) { Text(if (showWhy) "Hide why" else "Why?") }
+                val canAi = settings.aiEnabled &&
+                    (aiAvailable is AiState.Ready || aiAvailable is AiState.Done || aiAvailable is AiState.Writing)
+                if (canAi && dayAi !is AiState.Writing) {
+                    TextButton(onClick = { vm.explainDay() }) { Text(if (dayAi is AiState.Done) "Rewrite" else "Explain in plain words") }
+                }
+                Spacer(Modifier.weight(1f))
+                if (dayAi is AiState.Done) {
+                    TextButton(onClick = {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://github.com/ronaksingh27/JyotishCalc/issues/new?title=Problem+with+AI+daily+note")))
+                    }) { Text("Report") }
+                }
+            }
         }
     }
 }
+
+private val dayHeader = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)

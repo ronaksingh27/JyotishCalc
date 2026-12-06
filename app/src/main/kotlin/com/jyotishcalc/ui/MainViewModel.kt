@@ -34,7 +34,8 @@ sealed interface Route {
 }
 
 sealed interface AiState {
-    data object Hidden : AiState                       // unsupported phone: show nothing
+    data object Checking : AiState                     // support not known yet
+    data object Hidden : AiState                       // unsupported phone: AI switch stays disabled
     data object NeedsDownload : AiState
     data class Downloading(val percent: Int?) : AiState
     data object Ready : AiState
@@ -77,6 +78,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _profiles.value = graph.profiles.load()
             graph.cities.preload()
             graph.ephemeris          // install ephemeris + load native lib before the first chart
+            launch(Dispatchers.Main) { checkAi() }
             refreshToday()
         }
     }
@@ -119,12 +121,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- on-device AI (Gemini Nano, supported phones only) -------------------------------
     private val ai by lazy { com.jyotishcalc.ai.OnDeviceAi() }
-    private val _ai = MutableStateFlow<AiState>(AiState.Hidden)
+    private val _ai = MutableStateFlow<AiState>(AiState.Checking)
     val aiState: StateFlow<AiState> = _ai.asStateFlow()
     private var aiJob: Job? = null
 
     fun checkAi() {
-        if (_ai.value !is AiState.Hidden) return
+        if (_ai.value !is AiState.Checking) return
         viewModelScope.launch {
             _ai.value = when (ai.availability()) {
                 com.jyotishcalc.ai.AiAvailability.AVAILABLE -> AiState.Ready
@@ -132,6 +134,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 com.jyotishcalc.ai.AiAvailability.UNAVAILABLE -> AiState.Hidden
             }
         }
+    }
+
+    /** The Settings switch. Turning it on starts the one-time model download if the phone needs it. */
+    fun setAiEnabled(on: Boolean) {
+        if (on && (_ai.value is AiState.Hidden || _ai.value is AiState.Checking)) return
+        updateSettings(_settings.value.copy(aiEnabled = on))
+        if (on && (_ai.value is AiState.NeedsDownload || _ai.value is AiState.Failed)) downloadAi()
+        if (!on) { aiJob?.cancel(); if (_dayAi.value is AiState.Writing) _dayAi.value = AiState.Hidden }
     }
 
     fun downloadAi() {

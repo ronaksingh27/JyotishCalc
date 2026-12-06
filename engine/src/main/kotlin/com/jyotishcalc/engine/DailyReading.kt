@@ -6,8 +6,10 @@ import java.time.ZoneId
 
 enum class DayRating(val label: String) { FAVOURABLE("Favourable day"), MIXED("Mixed day"), CAREFUL("Careful day") }
 
-/** One line of the daily reading, with the chart fact it rests on. */
-data class DayLine(val text: String, val basis: String)
+enum class Tone { GOOD, CAUTION, NEUTRAL }
+
+/** One line of the daily reading: a short title, one sentence, and the chart fact it rests on. */
+data class DayLine(val title: String, val text: String, val basis: String, val tone: Tone = Tone.NEUTRAL)
 
 data class DailyReading(
     val date: LocalDate,
@@ -25,15 +27,15 @@ data class DailyReading(
 class DailyReadingCalc(private val eph: Ephemeris) {
 
     private val TARA = listOf(
-        Triple("Janma", false, "Your birth star returns: keep plans modest and look after your energy."),
-        Triple("Sampat", true, "Sampat tara: a supportive day to start things and make progress."),
-        Triple("Vipat", false, "Vipat tara: better for routine work than for new beginnings."),
-        Triple("Kshema", true, "Kshema tara: a steady, comfortable day; good for settling matters."),
-        Triple("Pratyari", false, "Pratyari tara: expect some friction; avoid forcing decisions."),
-        Triple("Sadhana", true, "Sadhana tara: effort is rewarded; good for working toward goals."),
-        Triple("Vadha", false, "Vadha tara: traditionally a day to postpone important starts."),
-        Triple("Mitra", true, "Mitra tara: friendly and cooperative; good for meetings and help from others."),
-        Triple("Parama Mitra", true, "Parama Mitra tara: one of the best days of the cycle for new starts."),
+        Triple("Janma", false, "Your birth star returns. Keep plans modest and pace yourself."),
+        Triple("Sampat", true, "A supportive day to start things and make progress."),
+        Triple("Vipat", false, "Better for routine work than for new beginnings."),
+        Triple("Kshema", true, "A steady, comfortable day. Good for settling matters."),
+        Triple("Pratyari", false, "Expect some friction. Avoid forcing decisions."),
+        Triple("Sadhana", true, "Effort is rewarded. Good for working toward goals."),
+        Triple("Vadha", false, "Traditionally a day to postpone important starts."),
+        Triple("Mitra", true, "Friendly and cooperative. Good for meetings and asking for help."),
+        Triple("Parama Mitra", true, "One of the best days of the cycle for new starts."),
     )
     private val GOOD_CHANDRA = setOf(1, 3, 6, 7, 10, 11)
 
@@ -71,8 +73,10 @@ class DailyReadingCalc(private val eph: Ephemeris) {
         if (fromMoon == 8) {
             until = crossing(jd, 4.0) { Sign.ofLongitude(moonLon(it)) != eighth }
             lines += DayLine(
-                "Chandrashtama until ${date2(until!!)} ${time(until)}: traditionally a time to postpone new beginnings and keep a low profile.",
+                "Chandrashtama until ${date2(until!!)} ${time(until)}",
+                "Traditionally a time to postpone new beginnings and keep a low profile.",
                 "Moon in ${tSign.display}, 8th from your Moon sign ${natalMoon.sign.display}",
+                Tone.CAUTION,
             )
         } else {
             next = crossing(jd, 30.0) { Sign.ofLongitude(moonLon(it)) == eighth }
@@ -81,15 +85,19 @@ class DailyReadingCalc(private val eph: Ephemeris) {
         // 2. Tarabala (today's nakshatra counted from the birth nakshatra).
         val taraIdx = ((tNak.ordinal - natalMoon.nakshatra.ordinal + 27) % 27) % 9
         val (taraName, taraGood, taraText) = TARA[taraIdx]
-        lines += DayLine(taraText, "Moon in ${tNak.display}, ${taraName} tara from your birth star ${natalMoon.nakshatra.display}")
+        lines += DayLine("$taraName tara", taraText,
+            "Moon in ${tNak.display}, ${taraName} tara from your birth star ${natalMoon.nakshatra.display}",
+            if (taraGood) Tone.GOOD else Tone.CAUTION)
 
         // 3. Moon's house theme (from Lagna) and Chandrabala.
         val houseL = houseFrom(chart.lagna, tSign)
         val chandraGood = fromMoon in GOOD_CHANDRA
         lines += DayLine(
-            "The Moon highlights your ${Highlights.ord(houseL)} house today: ${Highlights.HOUSE_THEME[houseL - 1]}." +
+            "Moon in your ${Highlights.ord(houseL)} house",
+            Highlights.HOUSE_THEME[houseL - 1].replaceFirstChar(Char::uppercase) + "." +
                 if (chandraGood) " Chandrabala is favourable." else "",
             "Moon in ${tSign.display}: ${Highlights.ord(houseL)} from Lagna, ${Highlights.ord(fromMoon)} from your Moon",
+            if (chandraGood) Tone.GOOD else Tone.NEUTRAL,
         )
 
         // 4. The week's undertone: Sookshma dasha.
@@ -98,10 +106,10 @@ class DailyReadingCalc(private val eph: Ephemeris) {
         if (sook != null) {
             val lord = sook.lord
             val startedToday = sook.start.atZone(zone).toLocalDate() == date
+            val h = chart.grahas.getValue(lord).house
             lines += DayLine(
-                (if (startedToday) "A new ${lord.display} period begins today" else "${lord.display} period until ${date2(sook.end)}") +
-                    ": focus on ${SHORT_THEME.getValue(lord)}, linked to your ${Highlights.ord(chart.grahas.getValue(lord).house)} house " +
-                    "(${Highlights.HOUSE_THEME[chart.grahas.getValue(lord).house - 1]}).",
+                if (startedToday) "New ${lord.display} period begins" else "${lord.display} period · until ${date2(sook.end)}",
+                "Focus on ${SHORT_THEME.getValue(lord)}, linked to your ${Highlights.ord(h)} house (${Highlights.HOUSE_THEME[h - 1]}).",
                 "Sookshma dasha ${sook.label}; exact timing depends on an accurate birth time",
             )
         }
@@ -114,18 +122,21 @@ class DailyReadingCalc(private val eph: Ephemeris) {
             val b = eph.position(dayEnd, p, cfg)
             val sa = Sign.ofLongitude(a.longitude); val sb = Sign.ofLongitude(b.longitude)
             if (sa != sb) lines += DayLine(
-                "${p.display} moves into ${sb.display} today, bringing ${SHORT_THEME.getValue(p)} to your " +
+                "${p.display} enters ${sb.display}",
+                "Brings ${SHORT_THEME.getValue(p)} to your " +
                     "${Highlights.ord(houseFrom(chart.lagna, sb))} house (${Highlights.HOUSE_THEME[houseFrom(chart.lagna, sb) - 1]}).",
                 "${p.display} ingress today",
             )
             if (p != Planet.SUN && p != Planet.RAHU && (a.speed < 0) != (b.speed < 0)) lines += DayLine(
-                if (b.speed < 0) "${p.display} turns retrograde today: review and rethink matters of ${SHORT_THEME.getValue(p)} rather than pushing ahead."
-                else "${p.display} turns direct today: delayed matters of ${SHORT_THEME.getValue(p)} can move forward again.",
+                "${p.display} turns ${if (b.speed < 0) "retrograde" else "direct"}",
+                if (b.speed < 0) "Review and rethink matters of ${SHORT_THEME.getValue(p)} rather than pushing ahead."
+                else "Delayed matters of ${SHORT_THEME.getValue(p)} can move forward again.",
                 "${p.display} station today",
             )
         }
         if (next != null && next.isBefore(now.plusSeconds(3 * 86400L))) {
-            lines += DayLine("Next Chandrashtama begins ${date2(next)} ${time(next)}.", "Moon reaches ${eighth.display}, 8th from your Moon")
+            lines += DayLine("Chandrashtama ahead", "Begins ${date2(next)} at ${time(next)}.",
+                "Moon reaches ${eighth.display}, 8th from your Moon")
         }
 
         val rating = when {

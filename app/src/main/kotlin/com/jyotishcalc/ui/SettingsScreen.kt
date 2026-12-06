@@ -58,6 +58,9 @@ fun SettingsScreen(vm: MainViewModel) {
                 when (it) { 365.2425 -> "365.2425 days (Gregorian, default)"; 365.25 -> "365.25 days (Julian)"; else -> "360 days (Savana)" }
             }) { vm.updateSettings(s.copy(dashaYearDays = it)) }
 
+            Section("On-device AI")
+            AiSetting(vm)
+
             HorizontalDivider(Modifier.padding(vertical = 16.dp))
             Section("About")
             Text(
@@ -93,5 +96,37 @@ private fun <T> Options(options: List<T>, selected: T, label: (T) -> String, onS
                 Text(label(o), Modifier.padding(start = 8.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun AiSetting(vm: MainViewModel) {
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val ai by vm.aiState.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.checkAi() }
+    val supported = ai !is AiState.Hidden && ai !is AiState.Checking
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Explain in plain words", style = MaterialTheme.typography.bodyLarge,
+                color = if (supported) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+            Text(
+                when (ai) {
+                    AiState.Checking -> "Checking whether this phone supports it…"
+                    AiState.Hidden -> "Not available on this phone. It needs Google's on-device model (Gemini Nano), found on recent flagships."
+                    AiState.NeedsDownload -> if (s.aiEnabled) "Waiting for Android to download the model…"
+                        else "Android will download Google's model once (several GB, Wi-Fi recommended). Everything then runs on this phone."
+                    is AiState.Downloading -> "Android is downloading the model" + ((ai as AiState.Downloading).percent?.let { " ($it%)" } ?: "…")
+                    is AiState.Failed -> "Download didn't finish. Turn the switch off and on to retry."
+                    else -> "Rewrites your highlights and daily reading into plain language, on this phone. Nothing is sent anywhere."
+                },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        androidx.compose.material3.Switch(
+            checked = s.aiEnabled && supported,
+            onCheckedChange = { vm.setAiEnabled(it) },
+            enabled = supported,
+            modifier = Modifier.padding(start = 12.dp),
+        )
     }
 }

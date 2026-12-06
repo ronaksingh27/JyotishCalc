@@ -39,7 +39,7 @@ object AiPrompt {
     fun dailyUser(reading: DailyReading): String = buildString {
         appendLine("Overall: ${reading.rating.label}.")
         appendLine("Facts for today:")
-        for (l in reading.lines) appendLine("- ${l.text} (because: ${l.basis})")
+        for (l in reading.lines) appendLine("- ${l.title}: ${l.text} (because: ${l.basis})")
         append("Write today's note.")
     }
 

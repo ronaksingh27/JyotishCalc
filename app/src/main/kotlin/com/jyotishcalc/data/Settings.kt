@@ -16,6 +16,8 @@ data class AppSettings(
     val home: City? = null,
     /** The user's own chart, used for "Your day". */
     val meId: String? = null,
+    /** On-device AI explanations; opt-in, and only possible on phones with Gemini Nano. */
+    val aiEnabled: Boolean = false,
 ) {
     val calcConfig: CalcConfig get() = CalcConfig(ayanamsa, nodeType, dashaYearDays)
 }
@@ -37,6 +39,7 @@ class SettingsStore(context: Context) {
                 }
             }.getOrNull(),
             meId = prefs.getString("meId", null),
+            aiEnabled = prefs.getBoolean("aiEnabled", false),
         )
     }
 
@@ -52,6 +55,7 @@ class SettingsStore(context: Context) {
             .putString("homeLon", s.home?.longitude?.toString())
             .putString("homeZone", s.home?.zoneId)
             .putString("meId", s.meId)
+            .putBoolean("aiEnabled", s.aiEnabled)
             .apply()
     }
 

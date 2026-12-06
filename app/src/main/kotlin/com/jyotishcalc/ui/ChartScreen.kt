@@ -252,14 +252,15 @@ private fun HighlightsTab(vm: MainViewModel, chart: NatalChart, transit: Transit
 @Composable
 private fun AiCard(vm: MainViewModel, chart: NatalChart, items: List<Highlight>) {
     val state by vm.aiState.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(Unit) { vm.checkAi() }
-    if (state is AiState.Hidden) return
+    if (!settings.aiEnabled || state is AiState.Hidden || state is AiState.Checking) return
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Explain in plain words", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             when (val s = state) {
-                AiState.Hidden -> {}
+                AiState.Hidden, AiState.Checking -> {}
                 AiState.NeedsDownload -> {
                     Text("This phone supports on-device AI (Gemini Nano). Android downloads the model once; after that, " +
                         "explanations are written on your phone and nothing is sent anywhere.", style = MaterialTheme.typography.bodySmall)
