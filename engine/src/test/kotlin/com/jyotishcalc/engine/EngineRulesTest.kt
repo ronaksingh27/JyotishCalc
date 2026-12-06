@@ -224,4 +224,33 @@ class EngineRulesTest {
         assertEquals("You are warm and skilful. Jupiter supports learning.\n\nSaturn asks for patience.", clean)
         assertEquals("Fine text." to false, AiPrompt.sanitize("Fine text."))
     }
+
+    @Test fun dailyReadingTaraAndChandrashtama() {
+        // Moon moves 13°/day from 0° at JD 2461000; natal Moon is fixed by chartWith.
+        val moving = object : Ephemeris {
+            override fun position(jdUt: Double, planet: Planet, cfg: CalcConfig) = when (planet) {
+                Planet.MOON -> BodyPosition(norm360((jdUt - 2461000.0) * 13.0), 0.0, 13.0)
+                else -> BodyPosition(planet.ordinal * 31.0 + 2.0, 0.0, 0.5)
+            }
+            override fun angles(jdUt: Double, lat: Double, lon: Double, cfg: CalcConfig) = Angles(5.0, 0.0)
+            override fun ayanamsa(jdUt: Double, cfg: CalcConfig) = 24.0
+            override fun nextSunrise(jdUt: Double, lat: Double, lon: Double) = jdUt + 0.25
+            override fun nextSunset(jdUt: Double, lat: Double, lon: Double) = jdUt + 0.5
+        }
+        val natal = chartWith(5.0, Planet.entries.filter { it != Planet.KETU }.associateWith { if (it == Planet.MOON) 1.0 else it.ordinal * 31.0 + 2.0 })
+        val calc = DailyReadingCalc(moving)
+        val zone = java.time.ZoneId.of("UTC")
+        // Transit Moon at 1° Aries = same nakshatra as natal Moon → Janma tara.
+        val atStart = JulianDay.toInstant(2461000.0 + 1.0 / 13.0)
+        val r1 = calc.compute(natal, atStart, zone)
+        assertTrue(r1.lines.any { it.basis.contains("Janma tara") })
+        // Moon at 215° = Scorpio, 8th from natal Aries Moon → Chandrashtama, ends when it reaches 240°.
+        val inScorpio = JulianDay.toInstant(2461000.0 + 215.0 / 13.0)
+        val r2 = calc.compute(natal, inScorpio, zone)
+        assertEquals(DayRating.CAREFUL, r2.rating)
+        val expectedEnd = JulianDay.toInstant(2461000.0 + 240.0 / 13.0)
+        assertTrue(kotlin.math.abs(r2.chandrashtamaUntil!!.epochSecond - expectedEnd.epochSecond) < 120)
+        val banned = Regex("(?i)\\b(death|die|disease|illness|surgery|accident|lawsuit|court|money|wealth|debt|divorce)\\b")
+        (r1.lines + r2.lines).forEach { assertFalse(banned.containsMatchIn(it.text + it.basis), it.toString()) }
+    }
 }

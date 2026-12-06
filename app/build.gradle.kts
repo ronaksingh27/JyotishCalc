@@ -21,8 +21,8 @@ android {
         applicationId = "com.jyotishcalc"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4.0-ai-preview"
+        versionCode = 6
+        versionName = "1.4.1-ai-preview"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 

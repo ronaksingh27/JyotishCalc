@@ -245,3 +245,72 @@ fun CityPickerDialog(vm: MainViewModel, onDismiss: () -> Unit, onPick: (City) ->
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+/** Personal daily reading for the chart marked as "Me". Rules first; optional on-device AI rewrite. */
+@Composable
+fun YourDayCard(vm: MainViewModel) {
+    val day by vm.yourDay.collectAsStateWithLifecycle()
+    val profiles by vm.profiles.collectAsStateWithLifecycle()
+    val aiAvailable by vm.aiState.collectAsStateWithLifecycle()
+    val dayAi by vm.dayAi.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { vm.checkAi() }
+    val d = day
+    if (d == null) {
+        if (profiles.size > 1) {
+            Text("Tap ★ next to your own chart to see Your day here.",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
+    val r = d.reading
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Your day · ${d.profile.name}", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                Text(r.rating.label, fontWeight = FontWeight.SemiBold, color = when (r.rating) {
+                    com.jyotishcalc.engine.DayRating.FAVOURABLE -> MaterialTheme.colorScheme.primary
+                    com.jyotishcalc.engine.DayRating.CAREFUL -> MaterialTheme.colorScheme.error
+                    com.jyotishcalc.engine.DayRating.MIXED -> MaterialTheme.colorScheme.onSurfaceVariant
+                })
+            }
+            when (val a = dayAi) {
+                is AiState.Writing -> Text(a.text.ifEmpty { "Writing…" }, style = MaterialTheme.typography.bodyMedium)
+                is AiState.Done -> {
+                    Text(a.text, style = MaterialTheme.typography.bodyMedium)
+                    Text("Written on this phone by Gemini Nano from the facts below; it can be imperfect." +
+                        if (a.filtered) " Some sentences were removed by the safety filter." else "",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                is AiState.Failed -> Text(a.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                else -> {}
+            }
+            r.lines.forEach { l ->
+                Column {
+                    Text(l.text, style = MaterialTheme.typography.bodyMedium)
+                    Text("Why: ${l.basis}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            val canAi = aiAvailable is AiState.Ready || aiAvailable is AiState.Done || aiAvailable is AiState.Writing
+            if (canAi && dayAi !is AiState.Writing) {
+                Row {
+                    TextButton(onClick = { vm.explainDay() }) {
+                        Text(if (dayAi is AiState.Done) "Rewrite in plain words" else "Explain in plain words")
+                    }
+                    if (dayAi is AiState.Done) {
+                        TextButton(onClick = {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://github.com/ronaksingh27/JyotishCalc/issues/new?title=Problem+with+AI+daily+note")))
+                        }) { Text("Report") }
+                    }
+                }
+            } else if (aiAvailable is AiState.NeedsDownload) {
+                Text("On-device AI can explain this in plain words: set it up from any chart's Highlights tab.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("Traditional guidance for reflection, not advice. Times are in your phone's time zone.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

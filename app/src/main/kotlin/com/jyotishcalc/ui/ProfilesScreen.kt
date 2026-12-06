@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
@@ -65,6 +66,7 @@ private val listDate = DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", Locale.
 @Composable
 fun ProfilesScreen(vm: MainViewModel) {
     val profiles by vm.profiles.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     var toDelete by remember { mutableStateOf<Profile?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -153,6 +155,7 @@ fun ProfilesScreen(vm: MainViewModel) {
                 contentPadding = PaddingValues(bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
+                item(key = "yourday") { YourDayCard(vm) }
                 item(key = "today") { TodayCard(vm) { vm.navigate(Route.Today) } }
                 item(key = "match") {
                     ListItem(
@@ -169,6 +172,11 @@ fun ProfilesScreen(vm: MainViewModel) {
                         supportingContent = { Text("${listDate.format(p.localDateTime)} · ${p.placeName}") },
                         trailingContent = {
                             androidx.compose.foundation.layout.Row {
+                                val isMe = (settings.meId ?: profiles.singleOrNull()?.id) == p.id
+                                IconButton(onClick = { vm.setMe(p) }) {
+                                    Icon(Icons.Default.Star, contentDescription = if (isMe) "${p.name} is you" else "Mark ${p.name} as you",
+                                        tint = if (isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                                }
                                 IconButton(onClick = { vm.navigate(Route.Edit(p)) }) {
                                     Icon(Icons.Default.Edit, contentDescription = "Edit ${p.name}")
                                 }

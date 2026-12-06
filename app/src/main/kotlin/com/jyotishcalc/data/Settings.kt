@@ -14,6 +14,8 @@ data class AppSettings(
     val dashaYearDays: Double = 365.2425,
     /** Home city for the daily panchang; chosen once by the user (no location permission). */
     val home: City? = null,
+    /** The user's own chart, used for "Your day". */
+    val meId: String? = null,
 ) {
     val calcConfig: CalcConfig get() = CalcConfig(ayanamsa, nodeType, dashaYearDays)
 }
@@ -34,6 +36,7 @@ class SettingsStore(context: Context) {
                         prefs.getString("homeLon", null)!!.toDouble(), java.time.ZoneId.of(prefs.getString("homeZone", null)).id)
                 }
             }.getOrNull(),
+            meId = prefs.getString("meId", null),
         )
     }
 
@@ -48,6 +51,7 @@ class SettingsStore(context: Context) {
             .putString("homeLat", s.home?.latitude?.toString())
             .putString("homeLon", s.home?.longitude?.toString())
             .putString("homeZone", s.home?.zoneId)
+            .putString("meId", s.meId)
             .apply()
     }
 

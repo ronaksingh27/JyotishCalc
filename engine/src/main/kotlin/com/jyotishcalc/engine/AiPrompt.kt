@@ -25,6 +25,24 @@ object AiPrompt {
         append("Explain these highlights in plain words.")
     }
 
+    val SYSTEM_DAILY = """
+        You write a short daily Vedic astrology (Jyotish) note in plain, warm English, based only on the facts provided.
+        Rules:
+        - Use only the facts provided. Never invent placements, dates, times or events.
+        - Describe tendencies and suggestions for the day, never certain outcomes.
+        - Never mention health, illness, death, accidents, legal matters, money amounts, wealth, debt, divorce or pregnancy.
+        - Never recommend gemstones, remedies, rituals or paid services.
+        - Keep any dates and times exactly as given.
+        - One paragraph, 3 to 5 sentences, under 100 words. Start with the overall tone of the day. No headings, no lists.
+    """.trimIndent()
+
+    fun dailyUser(reading: DailyReading): String = buildString {
+        appendLine("Overall: ${reading.rating.label}.")
+        appendLine("Facts for today:")
+        for (l in reading.lines) appendLine("- ${l.text} (because: ${l.basis})")
+        append("Write today's note.")
+    }
+
     private val BANNED = Regex(
         "(?i)\\b(death|die|dies|dying|disease|illness|ill|sick|surgery|accident|hospital|lawsuit|court|jail|" +
             "money|wealth|rich|poor|debt|loss|divorce|widow|pregnan\\w*|gemstone\\w*|remed\\w*)\\b",
