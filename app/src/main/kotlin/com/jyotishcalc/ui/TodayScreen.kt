@@ -253,28 +253,15 @@ fun CityPickerDialog(vm: MainViewModel, onDismiss: () -> Unit, onPick: (City) ->
     )
 }
 
-/** Personal daily reading for the chart marked as "Me". Rules first; optional on-device AI rewrite. */
+/** Daily reading for one chart. Rules first; optional on-device AI rewrite. */
 @Composable
-fun YourDayCard(vm: MainViewModel) {
-    val day by vm.yourDay.collectAsStateWithLifecycle()
-    val profiles by vm.profiles.collectAsStateWithLifecycle()
+fun DailyCard(vm: MainViewModel, profile: com.jyotishcalc.data.Profile, r: com.jyotishcalc.engine.DailyReading) {
     val aiAvailable by vm.aiState.collectAsStateWithLifecycle()
     val dayAi by vm.dayAi.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     var showWhy by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.checkAi() }
-
-    val d = day
-    if (d == null) {
-        if (profiles.size > 1) {
-            Text("Tap ★ next to your own chart to see Your day here.",
-                Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        return
-    }
-    val r = d.reading
     val cs = MaterialTheme.colorScheme
     val (accent, tint) = when (r.rating) {
         com.jyotishcalc.engine.DayRating.FAVOURABLE -> cs.primary to cs.primaryContainer
@@ -285,7 +272,7 @@ fun YourDayCard(vm: MainViewModel) {
     val rows = r.lines.filter { it !== alert }
 
     Card(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHigh),
     ) {
         Column {
@@ -294,12 +281,12 @@ fun YourDayCard(vm: MainViewModel) {
                 Modifier.fillMaxWidth().background(tint.copy(alpha = 0.55f)).padding(horizontal = 18.dp, vertical = 14.dp),
             ) {
                 Text(
-                    "YOUR DAY · ${dayHeader.format(r.date).uppercase()}",
+                    "TODAY · ${dayHeader.format(r.date).uppercase()}",
                     style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, letterSpacing = 1.2.sp,
                 )
                 Text(r.rating.label, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
                     color = accent, modifier = Modifier.padding(top = 2.dp))
-                Text(d.profile.name, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Text(profile.name, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
 
             Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -362,7 +349,7 @@ fun YourDayCard(vm: MainViewModel) {
                 val canAi = settings.aiEnabled &&
                     (aiAvailable is AiState.Ready || aiAvailable is AiState.Done || aiAvailable is AiState.Writing)
                 if (canAi && dayAi !is AiState.Writing) {
-                    TextButton(onClick = { vm.explainDay() }) { Text(if (dayAi is AiState.Done) "Rewrite" else "Explain in plain words") }
+                    TextButton(onClick = { vm.explainDay(profile, r) }) { Text(if (dayAi is AiState.Done) "Rewrite" else "Explain in plain words") }
                 }
                 Spacer(Modifier.weight(1f))
                 if (dayAi is AiState.Done) {

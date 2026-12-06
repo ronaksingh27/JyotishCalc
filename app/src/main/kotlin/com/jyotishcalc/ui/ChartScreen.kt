@@ -86,7 +86,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-private val TABS = listOf("Charts", "Highlights", "Planets", "Dasha", "Transits", "Panchang", "Ashtakavarga")
+private val TABS = listOf("Charts", "Daily", "Highlights", "Planets", "Dasha", "Transits", "Panchang", "Ashtakavarga")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -163,11 +163,12 @@ fun ChartScreen(vm: MainViewModel, profile: Profile) {
                 is ChartState.Error -> Centered { Text("Could not calculate: ${s.message}", color = MaterialTheme.colorScheme.error) }
                 is ChartState.Ready -> when (tab) {
                     0 -> ChartsTab(s.chart, settings.chartStyle)
-                    1 -> HighlightsTab(vm, s.chart, s.transit)
-                    2 -> PlanetsTab(s.chart)
-                    3 -> DashaTab(s.chart)
-                    4 -> TransitsTab(vm, s.chart, s.transit, settings.chartStyle)
-                    5 -> PanchangTab(s.chart)
+                    1 -> DailyTab(vm, profile, s.daily)
+                    2 -> HighlightsTab(vm, s.chart, s.transit)
+                    3 -> PlanetsTab(s.chart)
+                    4 -> DashaTab(s.chart)
+                    5 -> TransitsTab(vm, s.chart, s.transit, settings.chartStyle)
+                    6 -> PanchangTab(s.chart)
                     else -> AshtakavargaTab(s.chart)
                 }
             }
@@ -216,6 +217,23 @@ private fun ChartsTab(chart: NatalChart, style: ChartStyle) {
 }
 
 private fun yesNo(b: Boolean) = if (b) "Yes" else ""
+
+// ----------------------------------------------------------------------------------- Daily
+@Composable
+private fun DailyTab(vm: MainViewModel, profile: Profile, daily: com.jyotishcalc.engine.DailyReading?) {
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (daily == null) {
+            item { Text("Couldn't calculate today's reading.", color = MaterialTheme.colorScheme.error) }
+        } else {
+            item { DailyCard(vm, profile, daily) }
+            item {
+                Text("Traditional guidance for reflection, not advice. Times are in your phone's time zone; " +
+                    "the reading updates each day when you open the app.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
 
 // ------------------------------------------------------------------------------ Highlights
 @Composable

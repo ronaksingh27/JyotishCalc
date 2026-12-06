@@ -46,7 +46,11 @@ sealed interface AiState {
 
 sealed interface ChartState {
     data object Loading : ChartState
-    data class Ready(val chart: NatalChart, val transit: TransitReport?) : ChartState
+    data class Ready(
+        val chart: NatalChart,
+        val transit: TransitReport?,
+        val daily: com.jyotishcalc.engine.DailyReading? = null,
+    ) : ChartState
     data class Error(val message: String) : ChartState
 }
 
@@ -112,7 +116,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun persist() {
-        refreshYourDay()
         val snapshot = _profiles.value
         viewModelScope.launch(Dispatchers.IO) { graph.profiles.save(snapshot) }
     }
@@ -196,50 +199,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { ai.close() }
     }
 
-    // ---- your day (rule-based; optional on-device AI rewrite, once per day) --------------
-    data class YourDay(val profile: Profile, val reading: com.jyotishcalc.engine.DailyReading)
-    private val _yourDay = MutableStateFlow<YourDay?>(null)
-    val yourDay: StateFlow<YourDay?> = _yourDay.asStateFlow()
+    // ---- daily reading per chart (rule-based; optional on-device AI rewrite, once per day) -----
     private val _dayAi = MutableStateFlow<AiState>(AiState.Hidden)
     val dayAi: StateFlow<AiState> = _dayAi.asStateFlow()
-    private var dayJob: Job? = null
     private val dayPrefs by lazy { getApplication<android.app.Application>().getSharedPreferences("day_ai", android.content.Context.MODE_PRIVATE) }
 
-    fun meProfile(): Profile? =
-        _profiles.value.firstOrNull { it.id == _settings.value.meId } ?: _profiles.value.singleOrNull()
+    private fun dayKey(profileId: String, r: com.jyotishcalc.engine.DailyReading) =
+        "$profileId|${r.date}|${_settings.value.calcConfig.hashCode()}"
 
-    fun setMe(p: Profile) = updateSettings(_settings.value.copy(meId = p.id))
-
-    fun refreshYourDay() {
-        val me = meProfile() ?: run { _yourDay.value = null; return }
-        dayJob?.cancel()
-        dayJob = viewModelScope.launch {
-            val result = withContext(Dispatchers.Default) {
-                runCatching {
-                    val natal = graph.calculator.natal(me.toBirthData(), _settings.value.calcConfig)
-                    YourDay(me, com.jyotishcalc.engine.DailyReadingCalc(graph.ephemeris).compute(natal, Instant.now(), java.time.ZoneId.systemDefault()))
-                }.getOrNull()
-            }
-            _yourDay.value = result
-            val cached = result?.let { dayPrefs.getString(dayKey(it), null) }
-            _dayAi.value = if (cached != null) AiState.Done(cached, false) else AiState.Hidden
-        }
+    private fun loadCachedDayAi(profileId: String, r: com.jyotishcalc.engine.DailyReading?) {
+        val cached = r?.let { dayPrefs.getString(dayKey(profileId, it), null) }
+        _dayAi.value = if (cached != null) AiState.Done(cached, false) else AiState.Hidden
     }
 
-    private fun dayKey(d: YourDay) = "${d.profile.id}|${d.reading.date}|${_settings.value.calcConfig.hashCode()}"
-
-    fun explainDay() {
-        val d = _yourDay.value ?: return
+    fun explainDay(profile: Profile, reading: com.jyotishcalc.engine.DailyReading) {
         aiJob?.cancel()
         aiJob = viewModelScope.launch {
             val sb = StringBuilder()
             _dayAi.value = AiState.Writing("")
             try {
-                ai.stream(com.jyotishcalc.engine.AiPrompt.SYSTEM_DAILY, com.jyotishcalc.engine.AiPrompt.dailyUser(d.reading))
+                ai.stream(com.jyotishcalc.engine.AiPrompt.SYSTEM_DAILY, com.jyotishcalc.engine.AiPrompt.dailyUser(reading))
                     .collect { sb.append(it); _dayAi.value = AiState.Writing(sb.toString()) }
                 val (clean, filtered) = com.jyotishcalc.engine.AiPrompt.sanitize(sb.toString())
-                // Keep only today's note: a new day replaces the stored one.
-                dayPrefs.edit().clear().putString(dayKey(d), clean).apply()
+                // Drop notes from earlier days; keep today's for each chart.
+                val today = reading.date.toString()
+                val editor = dayPrefs.edit()
+                dayPrefs.all.keys.filter { !it.contains("|$today|") }.forEach { editor.remove(it) }
+                editor.putString(dayKey(profile.id, reading), clean).apply()
                 _dayAi.value = AiState.Done(clean, filtered)
             } catch (e: Exception) {
                 _dayAi.value = AiState.Failed("Couldn't generate: ${e.message}")
@@ -261,6 +247,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onResumed() {
         _todayDate.value = java.time.LocalDate.now()
         refreshToday()
+        (route as? Route.Chart)?.let { computeChart(it.profile) }   // new day → new daily reading
     }
 
     fun setTodayDate(d: java.time.LocalDate) { _todayDate.value = d; refreshToday() }
@@ -268,7 +255,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setHomeCity(c: City) = updateSettings(_settings.value.copy(home = c))
 
     fun refreshToday() {
-        refreshYourDay()
         val home = _settings.value.home ?: run { _today.value = null; return }
         todayJob?.cancel()
         _todayReady.value = false
@@ -323,11 +309,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _chart.value = withContext(Dispatchers.Default) {
                 try {
                     val natal = graph.calculator.natal(p.toBirthData(), _settings.value.calcConfig)
-                    ChartState.Ready(natal, null)
+                    val daily = runCatching {
+                        com.jyotishcalc.engine.DailyReadingCalc(graph.ephemeris).compute(natal, Instant.now(), java.time.ZoneId.systemDefault())
+                    }.getOrNull()
+                    ChartState.Ready(natal, null, daily)
                 } catch (e: Exception) {
                     ChartState.Error(e.message ?: "Calculation failed")
                 }
             }
+            loadCachedDayAi(p.id, (_chart.value as? ChartState.Ready)?.daily)
             refreshTransit()
         }
     }
